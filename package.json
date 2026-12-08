@@ -8,6 +8,7 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "lien-mot-de-passe": "tsx src/commands/lien-mot-de-passe.ts",
+    "import-ciqual": "tsx src/commands/import-ciqual.ts",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",

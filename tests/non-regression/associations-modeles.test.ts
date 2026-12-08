@@ -10,15 +10,17 @@ jest.mock('../../src/services/logger.service', () => ({
 import Admin from '../../src/models/Admin';
 import Article from '../../src/models/Article';
 import EntityHistory from '../../src/models/EntityHistory';
+import Food from '../../src/models/Food';
+import FoodConversion from '../../src/models/FoodConversion';
 import * as registre from '../../src/models/index';
 import sequelize from '../../src/services/db/database.service';
 
-/* Non-régression du câblage des modèles Sequelize (src/models/index.ts et les trois modèles).
+/* Non-régression du câblage des modèles Sequelize (src/models/index.ts et les cinq modèles).
 
    Ce fichier fige ce que rien d'autre ne fige : le point d'entrée des modèles, leurs tables,
-   leurs colonnes, et le fait qu'AUCUNE relation n'est déclarée. Renommer une table, retirer une
-   contrainte ou ajouter une relation ne casse RIEN à la compilation : la requête part, et le
-   défaut n'apparaît qu'en base. Si l'un de ces tests casse, ce n'est pas le test qu'il faut
+   leurs colonnes, et leurs relations : aucune sur l'historique, une seule entre un aliment et ses
+   conversions. Renommer une table, retirer une contrainte ou ajouter une relation ne casse RIEN
+   à la compilation : la requête part, et le défaut n'apparaît qu'en base. Si l'un de ces tests casse, ce n'est pas le test qu'il faut
    adapter d'abord : c'est soit un changement voulu, à acter ici avec lui, soit une régression.
 
    Les modèles n'ouvrent aucune connexion à l'import (l'instance Sequelize est paresseuse) : ce
@@ -37,8 +39,14 @@ function colonne(modele: ModelStatic<Model>, nom: string) {
 }
 
 describe('point d’entrée des modèles', () => {
-  it('exporte Admin, Article et EntityHistory, et eux seuls', () => {
-    expect(Object.keys(registre).sort()).toEqual(['Admin', 'Article', 'EntityHistory']);
+  it('exporte Admin, Article, EntityHistory, Food et FoodConversion, et eux seuls', () => {
+    expect(Object.keys(registre).sort()).toEqual([
+      'Admin',
+      'Article',
+      'EntityHistory',
+      'Food',
+      'FoodConversion',
+    ]);
   });
 
   // Tout le code importe les modèles du point d'entrée : ce sont les mêmes classes.
@@ -46,10 +54,18 @@ describe('point d’entrée des modèles', () => {
     expect(registre.Admin).toBe(Admin);
     expect(registre.Article).toBe(Article);
     expect(registre.EntityHistory).toBe(EntityHistory);
+    expect(registre.Food).toBe(Food);
+    expect(registre.FoodConversion).toBe(FoodConversion);
   });
 
-  it('enregistre les trois modèles, et eux seuls, sur l’instance partagée', () => {
-    expect(Object.keys(sequelize.models).sort()).toEqual(['Admin', 'Article', 'EntityHistory']);
+  it('enregistre les cinq modèles, et eux seuls, sur l’instance partagée', () => {
+    expect(Object.keys(sequelize.models).sort()).toEqual([
+      'Admin',
+      'Article',
+      'EntityHistory',
+      'Food',
+      'FoodConversion',
+    ]);
     expect(sequelize.getDialect()).toBe('postgres');
   });
 });
@@ -73,6 +89,19 @@ describe('relations', () => {
   it('ne déclare aucune association sur Admin ni sur Article', () => {
     expect(Object.keys(Admin.associations)).toEqual([]);
     expect(Object.keys(Article.associations)).toEqual([]);
+  });
+
+  /* La fiche d'un aliment lit ses conversions par l'alias « conversions » (food.controller) :
+     renommé, il ne casserait rien de visible, la fiche reviendrait sans conversion. Aucune
+     suppression en cascade : « NO ACTION », comme la clé étrangère du script SQL. */
+  it('relie un aliment à ses conversions par id_food, sous les alias « conversions » et « food »', () => {
+    expect(Object.keys(Food.associations)).toEqual(['conversions']);
+    expect(Food.associations.conversions.target).toBe(FoodConversion);
+    expect(Food.associations.conversions.foreignKey).toBe('id_food');
+    expect(Object.keys(FoodConversion.associations)).toEqual(['food']);
+    expect(FoodConversion.associations.food.target).toBe(Food);
+    expect(FoodConversion.getAttributes().id_food.references).toMatchObject({ model: 'food' });
+    expect(FoodConversion.getAttributes().id_food.onDelete).toBe('NO ACTION');
   });
 });
 
@@ -240,5 +269,108 @@ describe('colonnes de EntityHistory', () => {
     expect(EntityHistory.getAttributes().occurred_at.defaultValue).toEqual(
       sequelize.literal('now()')
     );
+  });
+});
+
+/* Les aliments et leurs conversions sont DATÉS par Sequelize (created_at, updated_at) : la fiche
+   dit quand une valeur a été saisie ou confirmée (cahier des charges, §17.4). */
+describe('tables datées', () => {
+  it.each([
+    ['Food', Food, 'food'],
+    ['FoodConversion', FoodConversion, 'food_conversion'],
+  ] as Array<[string, ModelStatic<Model>, string]>)(
+    '%s écrit dans sa table, datée par Sequelize',
+    (_nom, modele, table) => {
+      expect(modele.getTableName()).toBe(table);
+      expect(modele.options.timestamps).toBe(true);
+      expect(colonne(modele, 'created_at')).toMatchObject({
+        type: 'TIMESTAMP WITH TIME ZONE',
+        allowNull: false,
+      });
+      expect(colonne(modele, 'updated_at')).toMatchObject({
+        type: 'TIMESTAMP WITH TIME ZONE',
+        allowNull: false,
+      });
+    }
+  );
+});
+
+describe('colonnes de Food', () => {
+  it('porte exactement ses dix-huit colonnes', () => {
+    expect(Object.keys(Food.getAttributes())).toEqual([
+      'id',
+      'name',
+      'source',
+      'source_code',
+      'source_version',
+      'kcal_100g',
+      'protein_100g',
+      'carbs_100g',
+      'sugars_100g',
+      'fat_100g',
+      'saturated_fat_100g',
+      'fiber_100g',
+      'salt_100g',
+      'allergens',
+      'diet_markers',
+      'allergens_checked_at',
+      'created_at',
+      'updated_at',
+    ]);
+  });
+
+  it('a une clé primaire UUID, générée par la base', () => {
+    expect(colonne(Food, 'id')).toMatchObject({ type: 'UUID', primaryKey: true });
+    expect(Food.getAttributes().id.defaultValue).toEqual(sequelize.literal('gen_random_uuid()'));
+  });
+
+  // Une valeur inconnue (« - » dans Ciqual) reste NULL, distincte de zéro.
+  it('garde chaque valeur pour 100 g en DECIMAL(8,3), facultative', () => {
+    for (const nom of ['kcal_100g', 'protein_100g', 'salt_100g']) {
+      expect(colonne(Food, nom)).toMatchObject({ type: 'DECIMAL(8,3)', allowNull: true });
+    }
+  });
+
+  // L'import retrouve un aliment Ciqual par son code : deux lignes pour un même code le dédoubleraient.
+  it('rend le code d’une source unique, et garde les listes d’allergènes et de régime non nulles', () => {
+    expect(Food.options.indexes).toEqual([
+      expect.objectContaining({
+        name: 'food_source_code_key',
+        unique: true,
+        fields: ['source', 'source_code'],
+      }),
+    ]);
+    expect(colonne(Food, 'allergens')).toMatchObject({ type: 'VARCHAR(16)[]', allowNull: false });
+    expect(colonne(Food, 'diet_markers')).toMatchObject({
+      type: 'VARCHAR(16)[]',
+      allowNull: false,
+    });
+    expect(colonne(Food, 'allergens_checked_at')).toMatchObject({ allowNull: true });
+  });
+});
+
+describe('colonnes de FoodConversion', () => {
+  it('porte exactement ses sept colonnes', () => {
+    expect(Object.keys(FoodConversion.getAttributes())).toEqual([
+      'id',
+      'id_food',
+      'unit',
+      'size',
+      'grams',
+      'created_at',
+      'updated_at',
+    ]);
+  });
+
+  it('garde le poids en DECIMAL(8,2) obligatoire, et la taille facultative', () => {
+    expect(colonne(FoodConversion, 'grams')).toMatchObject({
+      type: 'DECIMAL(8,2)',
+      allowNull: false,
+    });
+    expect(colonne(FoodConversion, 'size')).toMatchObject({ type: 'VARCHAR(8)', allowNull: true });
+    expect(colonne(FoodConversion, 'unit')).toMatchObject({
+      type: 'VARCHAR(16)',
+      allowNull: false,
+    });
   });
 });

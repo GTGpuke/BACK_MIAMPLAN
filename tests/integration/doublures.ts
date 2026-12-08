@@ -16,6 +16,8 @@ export const ID_ADMIN = 'aaaaaaa1-2222-4333-8444-555555555555';
 export const ID_ARTICLE = '7f1c1d6e-0b3a-4c2f-9f1e-2a3b4c5d6e7f';
 export const ID_AUTRE_ARTICLE = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
 export const ID_AUTRE_ADMIN = 'bbbbbbb2-3333-4444-8555-666666666666';
+export const ID_ALIMENT = '3b2f6c1e-8d4a-4f1b-9c2e-5a6b7c8d9e0f';
+export const ID_CONVERSION = '6d5c4b3a-2f1e-4d0c-8b9a-7f6e5d4c3b2a';
 
 /* Remet à zéro TOUTES les doublures de modèles (appels et valeurs de retour), files « une seule
    fois » comprises. Sans cela, une valeur de retour posée par un test survit au suivant
@@ -78,6 +80,51 @@ export function article(surcharges: Record<string, unknown> = {}): InstanceDoubl
     price: '12.50',
     comment: 'Vendu par lot de dix.',
     is_active: true,
+    ...surcharges,
+  });
+}
+
+// Les dates d'exemple d'une ligne : objets Date, comme la base les rend.
+export const CREE_LE = new Date('2026-12-01T09:00:00.000Z');
+export const MODIFIE_LE = new Date('2026-12-06T18:30:00.000Z');
+
+/* Aliment Ciqual COMPLET : toutes les colonnes du modèle Food, les valeurs DECIMAL en CHAÎNE
+   comme la base les rend, une valeur inconnue à null, et ses conversions incluses. */
+export function aliment(surcharges: Record<string, unknown> = {}): InstanceDoublee {
+  return instance({
+    id: ID_ALIMENT,
+    name: "Huile d'olive vierge extra",
+    source: 'ciqual',
+    source_code: '17270',
+    source_version: '2025-11-03',
+    kcal_100g: '899.000',
+    protein_100g: '0.250',
+    carbs_100g: '0.000',
+    sugars_100g: '0.000',
+    fat_100g: '99.900',
+    saturated_fat_100g: '15.200',
+    fiber_100g: null,
+    salt_100g: '0.000',
+    allergens: [],
+    diet_markers: [],
+    allergens_checked_at: null,
+    created_at: CREE_LE,
+    updated_at: CREE_LE,
+    conversions: [conversion()],
+    ...surcharges,
+  });
+}
+
+// Conversion COMPLÈTE : le poids en CHAÎNE, comme la base rend un DECIMAL.
+export function conversion(surcharges: Record<string, unknown> = {}): InstanceDoublee {
+  return instance({
+    id: ID_CONVERSION,
+    id_food: ID_ALIMENT,
+    unit: 'tbsp',
+    size: null,
+    grams: '13.00',
+    created_at: MODIFIE_LE,
+    updated_at: MODIFIE_LE,
     ...surcharges,
   });
 }

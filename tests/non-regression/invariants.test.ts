@@ -9,7 +9,7 @@ jest.mock('../../src/services/logger.service', () => ({
 }));
 
 import { buildApp } from '../../src/app';
-import { Admin, Article, EntityHistory } from '../../src/models/index';
+import { Admin, Article, EntityHistory, Food, FoodConversion } from '../../src/models/index';
 import { REQUETE_INVALIDE } from '../../src/routes/schemas';
 import { EMPREINTE_FACTICE } from '../../src/services/auth/comparaison-empreinte.service';
 import {
@@ -110,7 +110,7 @@ function routesDecrites(app: FastifyInstance): RouteDecrite[] {
 
 // L'adresse réelle d'une route décrite, ses paramètres remplacés par des valeurs valables.
 function adresse(chemin: string, id: string = ID_ARTICLE): string {
-  return chemin.replace('{entity}', 'article').replace('{id}', id);
+  return chemin.replace('{entity}', 'article').replace('{id}', id).replace('{conversionId}', id);
 }
 
 const cle = (route: { methode: string; chemin: string }) => `${route.methode} ${route.chemin}`;
@@ -135,6 +135,10 @@ const CORPS_VALABLES: Record<string, Record<string, unknown>> = {
   'PATCH /api/admins/{id}': { name: 'Nouveau' },
   'POST /api/articles/': { reference: 'AB-12', name: 'Stylo bille' },
   'PATCH /api/articles/{id}': { name: 'Stylo plume' },
+  'POST /api/foods/': { name: 'Pâte à tartiner maison' },
+  'PATCH /api/foods/{id}': { allergens: ['milk', 'nuts'] },
+  'POST /api/foods/{id}/conversions': { unit: 'tbsp', grams: 15 },
+  'PATCH /api/foods/{id}/conversions/{conversionId}': { grams: 13 },
 };
 
 let app: FastifyInstance;
@@ -427,13 +431,18 @@ describe('identifiant de fiche mal formé', () => {
       (route) => route.chemin.includes('{id}') && !route.chemin.startsWith('/api/history')
     );
 
-  it('porte sur toutes les routes /:id des articles et des administrateurs', () => {
+  it('porte sur toutes les routes /:id des articles, des aliments et des administrateurs', () => {
     expect(routesAIdentifiant().map(cle).sort()).toEqual([
       'DELETE /api/admins/{id}',
       'DELETE /api/articles/{id}',
+      'DELETE /api/foods/{id}/conversions/{conversionId}',
       'GET /api/articles/{id}',
+      'GET /api/foods/{id}',
       'PATCH /api/admins/{id}',
       'PATCH /api/articles/{id}',
+      'PATCH /api/foods/{id}',
+      'PATCH /api/foods/{id}/conversions/{conversionId}',
+      'POST /api/foods/{id}/conversions',
     ]);
   });
 
@@ -445,6 +454,8 @@ describe('identifiant de fiche mal formé', () => {
         jest.spyOn(Article, 'findByPk'),
         jest.spyOn(Admin, 'findByPk'),
         jest.spyOn(Admin, 'destroy'),
+        jest.spyOn(Food, 'findByPk'),
+        jest.spyOn(FoodConversion, 'findOne'),
       ];
       configuration.ADMIN_MGMT_PASSWORD_HASH = bcrypt.hashSync(MOT_DE_PASSE_DE_GESTION, 4);
 
@@ -765,6 +776,27 @@ describe('colonnes des modèles et schémas de réponse', () => {
     expect(champsServis('GET', '/api/articles/{id}', '200').sort()).toEqual(colonnes);
     expect(champsServis('POST', '/api/articles/', '201').sort()).toEqual(colonnes);
     expect(champsServis('PATCH', '/api/articles/{id}', '200').sort()).toEqual(colonnes);
+  });
+
+  // La fiche d'un aliment porte en plus ses conversions, que la liste ne charge pas.
+  it('sert chaque colonne du modèle Food, sur la fiche, la création et la modification', () => {
+    const colonnes = Object.keys(Food.getAttributes());
+    const fiche = [...colonnes, 'conversions'].sort();
+
+    expect(champsServis('GET', '/api/foods/{id}', '200').sort()).toEqual(fiche);
+    expect(champsServis('POST', '/api/foods/', '201').sort()).toEqual(fiche);
+    expect(champsServis('PATCH', '/api/foods/{id}', '200').sort()).toEqual(fiche);
+  });
+
+  // Une conversion se lit toujours depuis son aliment : sa clé étrangère ne sort pas.
+  it('sert chaque colonne du modèle FoodConversion, sauf la clé de son aliment', () => {
+    const colonnes = Object.keys(FoodConversion.getAttributes())
+      .filter((nom) => nom !== 'id_food')
+      .sort();
+    const chemin = '/api/foods/{id}/conversions';
+
+    expect(champsServis('POST', chemin, '201').sort()).toEqual(colonnes);
+    expect(champsServis('PATCH', `${chemin}/{conversionId}`, '200').sort()).toEqual(colonnes);
   });
 
   // Le profil : toutes les colonnes du compte, SAUF l'empreinte du mot de passe.

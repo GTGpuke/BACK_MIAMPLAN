@@ -71,6 +71,30 @@ La commande lit la base et `FRONT_ADMIN_URL` comme le serveur, dans le `.env`. L
 terminal, jamais dans les journaux. Il vaut 72 heures, ne sert qu'une fois, et ne vaut plus rien dès que le
 mot de passe change.
 
+### La table Ciqual
+
+Les aliments génériques viennent de la table Ciqual de l'ANSES (licence ouverte Etalab 2.0), téléchargée à la
+main sur [entrepot.recherche.data.gouv.fr](https://entrepot.recherche.data.gouv.fr/dataset.xhtml?persistentId=doi:10.57745/RDMHWY) :
+les fichiers XML `alim_AAAA_MM_JJ.xml` et `compo_AAAA_MM_JJ.xml`, posés seuls dans un dossier.
+
+```bash
+npm run import-ciqual -- <dossier>               # depuis les sources
+node dist/commands/import-ciqual.js <dossier>    # la même, une fois compilée (production, Docker)
+```
+
+La commande lit la base dans le `.env`, comme le serveur. Elle ajoute les aliments nouveaux et met à jour le
+nom et les valeurs de ceux qui ont changé, en une seule transaction : en cas d'échec, rien n'est modifié.
+Relancée sur une version déjà importée, elle ne change rien. Un aliment absent de la nouvelle version reste en
+base. Les allergènes et le régime ne sont jamais réécrits : ils appartiennent à qui les a vérifiés.
+
+Ce que la lecture décide :
+
+- une valeur « - » (inconnue) s'enregistre vide, distincte de zéro ; « traces » et « < x » valent 0 ;
+- les valeurs sont arrondies à trois décimales, comme la colonne ;
+- Ciqual ne donne aucun allergène : ceux d'un aliment ajouté, et son régime, sont **proposés d'après son
+  groupe** (`services/ciqual/correspondance-ciqual.service.ts`), posés plutôt qu'omis dans le doute, et
+  l'aliment reste « à vérifier » tant que personne ne les a confirmés.
+
 ### La base de données
 
 En développement, le serveur synchronise les modèles avec la base à chaque démarrage
@@ -83,26 +107,29 @@ la main. Les scripts sont gardés hors de ce dépôt.
 src/
 ├── server.ts                 Point d'entrée : connexion, écoute, arrêt propre
 ├── app.ts                    buildApp() : assemble l'application sans la démarrer
-├── commands/                 Commandes du serveur : le lien « choisir mon mot de passe »
+├── commands/                 Commandes du serveur : le lien « choisir mon mot de passe », l'import de Ciqual
 ├── middlewares/
 │   ├── app-key.middleware.ts               Clé applicative (toutes les routes /api)
 │   ├── auth.middleware.ts                  Jeton de session, par type de compte
 │   └── management-password.middleware.ts   Mot de passe de gestion
 ├── models/
-│   ├── Admin.ts, Article.ts, EntityHistory.ts
+│   ├── Admin.ts, Article.ts, EntityHistory.ts, Food.ts, FoodConversion.ts
 │   └── index.ts              Point d'entrée unique des modèles, et leurs relations
 ├── routes/
 │   ├── schemas.ts            Schémas partagés (erreur, identifiant)
 │   ├── auth/                 Connexion, profil, lien de mot de passe, bornes des champs
 │   ├── admin/                Gestion des administrateurs
 │   ├── article/              La ressource d'exemple
+│   ├── food/                 Les aliments et leurs conversions
 │   └── historique/           Lecture de l'historique d'une fiche
 ├── controllers/              Une fonction par route, mêmes dossiers que routes/
 ├── services/
 │   ├── env.service.ts        Variables d'environnement, lues une seule fois
 │   ├── identite.service.ts   Nom de l'application
 │   ├── logger.service.ts     Journaux (Winston)
-│   ├── db/                   Connexion Sequelize, motif des recherches (jokers échappés)
+│   ├── db/                   Connexion Sequelize, recherches (jokers échappés, sans accents)
+│   ├── aliments/             Listes de référence : valeurs, allergènes, régimes, unités
+│   ├── ciqual/               Lecture des fichiers de Ciqual, allergènes proposés par groupe
 │   ├── auth/                 Jetons, limites d'essais, mots de passe, liens, adresses
 │   └── historique/           Hooks, contexte de l'auteur, écriture, lecture des noms
 ```
@@ -167,6 +194,21 @@ Aucune route ne délivre de lien : il se crée sur le serveur (`npm run lien-mot
 | POST | `/` | admin | Création ; référence unique, casse ignorée (409) |
 | PATCH | `/:id` | admin | Modification |
 | DELETE | `/:id` | admin | Suppression |
+
+### Aliments : `/api/foods`
+
+| Méthode | Route | Accès | Rôle |
+|---|---|---|---|
+| GET | `/` | admin | Liste paginée (`page`, `limit`, `search` sans casse ni accents) : `{ data, total, page, limit }` |
+| GET | `/:id` | admin | Fiche, avec ses conversions |
+| POST | `/` | admin | Création d'un aliment personnel |
+| PATCH | `/:id` | admin | Modification ; un aliment Ciqual n'accepte que ses allergènes et son régime (400) |
+| POST | `/:id/conversions` | admin | Ajout d'une conversion ; une seule par unité et taille (409) |
+| PATCH | `/:id/conversions/:conversionId` | admin | Poids d'une conversion |
+| DELETE | `/:id/conversions/:conversionId` | admin | Suppression d'une conversion |
+
+Écrire les allergènes ou le régime d'un aliment les date comme vérifiés (`allergens_checked_at`). Un aliment
+ne se supprime pas encore : il attend la corbeille.
 
 ### Historique : `/api/history`
 

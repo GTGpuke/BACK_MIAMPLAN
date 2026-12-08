@@ -55,6 +55,8 @@ jest.mock('../../src/models/index', () => ({
   },
   // Historique : la route le lit, le service d'écriture y insère, jamais rien d'autre.
   EntityHistory: { create: jest.fn(), findAll: jest.fn(), count: jest.fn() },
+  Food: { findAndCountAll: jest.fn(), findByPk: jest.fn(), create: jest.fn() },
+  FoodConversion: { count: jest.fn(), create: jest.fn(), findOne: jest.fn() },
 }));
 
 // Chargés APRÈS les doublures : app.ts tire tout le projet.

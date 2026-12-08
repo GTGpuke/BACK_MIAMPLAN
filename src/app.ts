@@ -10,6 +10,7 @@ import { verifyAppKey } from './middlewares/app-key.middleware';
 import { adminRoutes } from './routes/admin/admin.routes';
 import { articleRoutes } from './routes/article/article.routes';
 import { authRoutes } from './routes/auth/auth.routes';
+import { foodRoutes } from './routes/food/food.routes';
 import { historiqueRoutes } from './routes/historique/historique.routes';
 import { ERREUR_INTERNE, REQUETE_INVALIDE } from './routes/schemas';
 import sequelize from './services/db/database.service';
@@ -142,6 +143,7 @@ export async function buildApp(opts: FastifyServerOptions = {}): Promise<Fastify
     apiApp.register(authRoutes, { prefix: '/api/auth' });
     apiApp.register(adminRoutes, { prefix: '/api/admins' });
     apiApp.register(articleRoutes, { prefix: '/api/articles' });
+    apiApp.register(foodRoutes, { prefix: '/api/foods' });
     apiApp.register(historiqueRoutes, { prefix: '/api/history' });
   });
 

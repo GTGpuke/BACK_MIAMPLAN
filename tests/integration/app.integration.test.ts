@@ -408,6 +408,13 @@ describe('documentation de l’API', () => {
         'GET /api/articles/{id}',
         'PATCH /api/articles/{id}',
         'DELETE /api/articles/{id}',
+        'GET /api/foods/',
+        'POST /api/foods/',
+        'GET /api/foods/{id}',
+        'PATCH /api/foods/{id}',
+        'POST /api/foods/{id}/conversions',
+        'PATCH /api/foods/{id}/conversions/{conversionId}',
+        'DELETE /api/foods/{id}/conversions/{conversionId}',
         'GET /api/history/{entity}/{id}',
       ].sort()
     );
