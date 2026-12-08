@@ -1,0 +1,157 @@
+name: Déploiement
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+# Le jeton du workflow ne peut que lire le dépôt : aucune étape n'écrit sur GitHub.
+permissions:
+  contents: read
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Étape 1 : qualité. Le déploiement ne démarre que si ce job passe.
+  # ---------------------------------------------------------------------------
+  quality:
+    name: Lint, Audit & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '26'
+          cache: 'npm'
+      - name: Installation des dépendances
+        run: npm ci
+      - name: Vérification du format et du lint (Biome)
+        run: npx biome ci src tests
+      - name: TypeScript (tests)
+        run: npx tsc -p tests/tsconfig.json --noEmit
+      # Dépendances de production seulement, comme la CI qualité : sans --omit=dev, une faille
+      # d'un paquet de développement bloquerait le DÉPLOIEMENT d'un code qui ne l'exécute pas.
+      - name: Audit des vulnérabilités
+        run: npm audit --omit=dev --audit-level=high
+      - name: Tests avec couverture
+        run: npm run test:coverage
+        env:
+          NODE_ENV: test
+      - name: Vérification du build TypeScript
+        run: npm run build
+
+  # ---------------------------------------------------------------------------
+  # Étape 2 : déploiement sur la machine de production, en SSH, sous pm2. Rien ne part si le job
+  # qualité échoue.
+  #
+  # ⚠ À ADAPTER À CHAQUE PROJET, en tête du script : APP (dossier de l'application sur la
+  #   machine), PM2 (nom du processus pm2), PORT (celui du .env de production) et CLE_DEPOT (clé
+  #   SSH de lecture du dépôt). Secrets du dépôt : SSH_HOST, SSH_USER, SSH_PRIVATE_KEY.
+  #
+  # Le .env de production vit SUR LA MACHINE, dans le dossier de l'application, jamais dans le
+  # dépôt : le script refuse de déployer s'il est suivi par git. C'est lui qui fait foi : une
+  # valeur par défaut changée dans env.service.ts ne change rien en production tant qu'elle n'y
+  # est pas reportée.
+  #
+  # ⚠ LA NOUVELLE VERSION SE PRÉPARE À CÔTÉ DE L'APPLICATION, JAMAIS DEDANS. Un « npm ci » sur
+  # place efface puis réinstalle node_modules pendant que l'ancien processus sert encore : tout
+  # module chargé à la demande pendant cette minute est introuvable. La version est donc installée
+  # et construite dans un dossier voisin, sur le même disque, puis node_modules et dist entrent
+  # par renommage, instantané. L'ancien jeu attend à côté le temps du contrôle de santé : le
+  # retour arrière le remet sans rien réinstaller. Le dossier, le .env et logs/ ne bougent pas.
+  #   Trois dossiers VOISINS de l'application, jamais dedans (git ne les voit pas), vidés au début
+  #   de chaque déploiement :
+  #   • .preparation : la version en cours de préparation, supprimée à la fin dans tous les cas ;
+  #   • .precedent : node_modules et dist d'avant la bascule, le temps du contrôle de santé ;
+  #   • .echec : ceux d'une version qui a raté son contrôle de santé, gardés pour comprendre,
+  #     jusqu'au déploiement suivant.
+  # ---------------------------------------------------------------------------
+  deploy:
+    name: Déploiement SSH (pm2)
+    needs: quality
+    # ⚠ DÉPLOIEMENT COUPÉ : ce job ne part jamais. Un push sur main ne lance que le job qualité.
+    # Pour l'ouvrir, une fois le bloc « À ADAPTER » rempli et les secrets posés, remplacer
+    # « false » par : github.ref == 'refs/heads/main'
+    # (lancé à la main depuis une autre branche, le workflow vérifierait cette branche alors que
+    # le script déploie origin/main : le déploiement ne doit partir que depuis main).
+    if: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: deploy-back
+      cancel-in-progress: false
+    steps:
+      - name: Déploiement SSH
+        uses: appleboy/ssh-action@v1.2.2
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: 22
+          command_timeout: 20m
+          script_stop: true
+          script: |
+            set -euo pipefail
+            export PATH="/usr/local/bin:/usr/bin:/bin:$PATH"
+            # ── À ADAPTER ──────────────────────────────────────────────
+            APP=/home/admin/DOSSIER_DU_BACK
+            PM2=nom-du-processus-pm2
+            PORT=3000
+            CLE_DEPOT="$HOME/.ssh/cle_de_lecture_du_depot"
+            # ───────────────────────────────────────────────────────────
+            PREPA="$APP.preparation"
+            ANCIEN="$APP.precedent"
+            ECHEC="$APP.echec"
+            cd "$APP"
+            git ls-files --error-unmatch .env >/dev/null 2>&1 && { echo "STOP: .env est tracke"; exit 1; } || true
+            # Restes d'un deploiement interrompu : ils ne doivent jamais passer pour l'ancien jeu.
+            rm -rf "$PREPA" "$ANCIEN" "$ECHEC"
+            PREV=$(git rev-parse HEAD)
+            echo "Commit actuel : $(git rev-parse --short HEAD)"
+            rollback(){
+              trap - ERR
+              echo "Echec -> rollback $PREV"
+              cd "$APP"
+              git reset --hard "$PREV" || true
+              RECHARGER=0
+              # L'ancien jeu attend a cote des la bascule : il revient sans rien reinstaller.
+              for d in node_modules dist; do
+                if [ -d "$ANCIEN/$d" ]; then
+                  mkdir -p "$ECHEC" || true
+                  if [ -e "$d" ]; then mv "$d" "$ECHEC/$d" || true; fi
+                  mv "$ANCIEN/$d" "$d" || true
+                  RECHARGER=1
+                fi
+              done
+              rm -rf "$ANCIEN" || true
+              if [ "$RECHARGER" = 1 ]; then
+                pm2 reload "$PM2" --update-env || pm2 restart "$PM2" || true
+              fi
+              rm -rf "$PREPA" || true
+              exit 1
+            }
+            trap rollback ERR
+            export GIT_SSH_COMMAND="ssh -i $CLE_DEPOT -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+            git fetch origin
+            CIBLE=$(git rev-parse origin/main)
+            echo "Deploiement : $(git rev-parse --short "$CIBLE") - $(git log -1 --pretty=%s "$CIBLE")"
+            # Preparation hors de l'application : l'ancienne version continue de servir, intacte.
+            mkdir -p "$PREPA"
+            git archive "$CIBLE" | tar -x -C "$PREPA"
+            (cd "$PREPA" && npm ci && npm run build)
+            # Bascule : des renommages, instantanes ; l'ancien jeu est garde pour le retour arriere.
+            # Un renommage par ligne : un echec au milieu d'une liste en && n'arreterait rien.
+            git reset --hard "$CIBLE"
+            mkdir -p "$ANCIEN"
+            mv node_modules "$ANCIEN/node_modules"
+            mv "$PREPA/node_modules" node_modules
+            mv dist "$ANCIEN/dist"
+            mv "$PREPA/dist" dist
+            pm2 reload "$PM2" --update-env
+            ok=0; for i in $(seq 1 15); do curl -fsS --max-time 3 "http://127.0.0.1:$PORT/health" >/dev/null && { ok=1; break; }; sleep 2; done
+            [ "$ok" = 1 ] || false
+            trap - ERR
+            pm2 save
+            rm -rf "$ANCIEN" "$PREPA"
+            echo "OK : $(git rev-parse --short HEAD)"

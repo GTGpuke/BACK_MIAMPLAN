@@ -1,0 +1,59 @@
+name: Qualité du code
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+    branches: [dev, main]
+
+# Le jeton du workflow ne peut que lire le dépôt : aucune étape n'écrit sur GitHub.
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Lint, Audit & Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '26'
+          cache: 'npm'
+
+      - name: Installation des dépendances
+        run: npm ci
+
+      - name: Vérification du format et du lint (Biome)
+        run: npx biome ci src tests
+
+      # Le tsconfig principal ne décrit que « src » : cette étape est la seule à vérifier les
+      # fichiers de test ENTRE EUX. Elle attrape les erreurs qui ne se voient qu'à la
+      # compilation conjointe, celles que le cache de ts-jest peut masquer en local.
+      - name: TypeScript (tests)
+        run: npx tsc -p tests/tsconfig.json --noEmit
+
+      # Dépendances de production seulement : l'outillage de développement (jest, biome) n'est
+      # jamais chargé par le serveur et ne doit pas bloquer la CI.
+      - name: Audit des vulnérabilités
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Tests avec couverture
+        run: npm run test:coverage
+        env:
+          NODE_ENV: test
+
+      - name: Vérification du build TypeScript
+        run: npm run build
+
+      - name: Upload du rapport de couverture
+        uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: coverage-${{ github.sha }}
+          path: coverage/
+          retention-days: 7

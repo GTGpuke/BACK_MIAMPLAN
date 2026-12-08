@@ -1,0 +1,21 @@
+# Contexte de build Docker — exclut ce qui est inutile ou sensible.
+# node_modules et dist sont régénérés dans l'image (npm ci + build).
+node_modules
+dist
+coverage
+logs
+*.log
+
+# Secrets et configuration locale (jamais dans l'image).
+.env
+.env.*
+
+# Versioning / CI / docs / éditeur.
+.git
+.gitignore
+.github
+.vscode
+*.md
+
+# Tests (non nécessaires au runtime).
+tests
