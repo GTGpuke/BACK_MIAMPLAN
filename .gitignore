@@ -1,0 +1,25 @@
+# Ce qui se reconstruit.
+node_modules/
+dist/
+coverage/
+logs/
+*.log
+*.tsbuildinfo
+
+# Secrets et environnement : seul le modèle .env.example est suivi.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Fichiers internes du projet : ils vivent à côté du dépôt, jamais dedans.
+/PROJET.md
+/migrations/
+
+# Système et éditeur.
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

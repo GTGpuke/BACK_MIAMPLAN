@@ -1,0 +1,22 @@
+{
+  // Vérification de type des TESTS. Le tsconfig principal ne décrit que « src » et exclut
+  // « tests » : sans ce fichier, rien ne vérifierait les tests comme un ensemble, et une erreur
+  // qui n'apparaît qu'à la compilation conjointe de deux fichiers passerait inaperçue en local
+  // pour ne sortir qu'en CI, où le cache de ts-jest est froid.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    // Les tests vivent hors de « src » : la racine remonte d'un niveau.
+    "rootDir": "..",
+    // Chaque fichier de test est un MODULE, même sans import ni export de haut niveau.
+    // Un test qui recharge son module avec require() après jest.resetModules() n'a aucun
+    // import : TypeScript le traiterait comme un script partageant un seul espace de noms
+    // global, où deux fichiers ne pourraient plus déclarer le même nom.
+    "moduleDetection": "force",
+    // Depuis TypeScript 6, aucun paquet @types n'est inclus d'office. Cette liste REMPLACE celle
+    // du parent : Node y est donc redéclaré, à côté des globaux de jest (describe, it, jest…).
+    "types": ["node", "jest"]
+  },
+  "include": [".", "../src"],
+  // À redéfinir : le « exclude » du parent écarte justement le dossier « tests ».
+  "exclude": ["../node_modules", "../dist"]
+}

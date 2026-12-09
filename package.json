@@ -1,0 +1,59 @@
+{
+  "name": "miamplan-back",
+  "version": "1.0.0",
+  "description": "MiamPlan : API REST Fastify sur PostgreSQL, comptes et historique",
+  "main": "dist/server.js",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "lien-mot-de-passe": "tsx src/commands/lien-mot-de-passe.ts",
+    "import-ciqual": "tsx src/commands/import-ciqual.ts",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:coverage": "jest --coverage",
+    "lint": "biome check src tests",
+    "lint:fix": "biome check --write src tests",
+    "format": "biome format --write src tests"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.2.0",
+    "@fastify/swagger": "^9.7.0",
+    "@fastify/swagger-ui": "^6.1.1",
+    "bcrypt": "^6.0.0",
+    "dotenv": "^18.0.10",
+    "fastify": "^5.8.2",
+    "jsonwebtoken": "^9.0.3",
+    "pg": "^8.20.0",
+    "pg-hstore": "^2.3.4",
+    "sequelize": "^6.37.3",
+    "winston": "^3.15.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.4.7",
+    "@types/bcrypt": "^6.0.0",
+    "@types/jest": "^30.0.0",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^26.6.6",
+    "jest": "^30.5.2",
+    "ts-jest": "^29.4.15",
+    "ts-node": "^10.9.2",
+    "tsx": "^4.17.0",
+    "typescript": "^6.0.3"
+  },
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "overrides": {
+    "@fastify/static": "10.1.2",
+    "glob": "^14.0.4",
+    "minimatch": "^11.0.5",
+    "uuid": "^11.1.1"
+  },
+  "allowScripts": {
+    "@parcel/watcher": false,
+    "bcrypt": false,
+    "esbuild": false,
+    "unrs-resolver": false
+  }
+}
