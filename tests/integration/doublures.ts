@@ -2,8 +2,9 @@
 
    Les doublures du banc (harness.ts) remplacent les MÉTHODES DE CLASSE (findByPk, findAll…) ; ce
    qu'elles renvoient doit se comporter comme une instance Sequelize, car les contrôleurs y
-   accèdent de trois façons : lecture directe des colonnes (`article.id`), sérialisation par
-   `toJSON()` (c'est elle que la réponse traverse) et écriture (`update()` / `destroy()`).
+   accèdent de trois façons : lecture directe des colonnes (`recette.id`) ou par `get()`,
+   sérialisation par `toJSON()` (c'est elle que la réponse traverse) et écriture (`update()`,
+   `set()` puis `save()`, `destroy()`).
 
    La sérialisation est le vrai sujet de ces tests : les lignes fournies reproduisent donc les
    TYPES que la base rend réellement, en particulier les colonnes DECIMAL, que node-postgres
@@ -13,11 +14,13 @@
 /* L'administrateur des jetons de test : la suppression de son propre compte compare cet
    identifiant à celui de l'adresse. */
 export const ID_ADMIN = 'aaaaaaa1-2222-4333-8444-555555555555';
-export const ID_ARTICLE = '7f1c1d6e-0b3a-4c2f-9f1e-2a3b4c5d6e7f';
-export const ID_AUTRE_ARTICLE = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
+export const ID_RECETTE = '7f1c1d6e-0b3a-4c2f-9f1e-2a3b4c5d6e7f';
+export const ID_AUTRE_RECETTE = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
 export const ID_AUTRE_ADMIN = 'bbbbbbb2-3333-4444-8555-666666666666';
 export const ID_ALIMENT = '3b2f6c1e-8d4a-4f1b-9c2e-5a6b7c8d9e0f';
 export const ID_CONVERSION = '6d5c4b3a-2f1e-4d0c-8b9a-7f6e5d4c3b2a';
+export const ID_INGREDIENT = '2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f';
+export const ID_ETAPE = '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b';
 
 /* Remet à zéro TOUTES les doublures de modèles (appels et valeurs de retour), files « une seule
    fois » comprises. Sans cela, une valeur de retour posée par un test survit au suivant
@@ -30,23 +33,35 @@ export function reinitialiserModeles(modeles: Record<string, Record<string, jest
 
 export interface InstanceDoublee {
   toJSON(): Record<string, unknown>;
+  get: jest.Mock;
+  set: jest.Mock;
+  changed: jest.Mock;
+  save: jest.Mock;
   update: jest.Mock;
   destroy: jest.Mock;
   [colonne: string]: unknown;
 }
 
-// Instance doublée : les colonnes sont des propriétés propres (accès direct), toJSON les rend
-// sans les méthodes, et update() les met à jour en place, comme une instance rechargée.
+const METHODES = new Set(['toJSON', 'get', 'set', 'changed', 'save', 'update', 'destroy']);
+
+/* Instance doublée : les colonnes sont des propriétés propres (accès direct), get() et toJSON()
+   les rendent sans les méthodes, set() et update() les mettent à jour en place, comme une
+   instance rechargée. changed() et save() ne font qu'enregistrer leurs appels. */
 export function instance(colonnes: Record<string, unknown>): InstanceDoublee {
   const etat = { ...colonnes } as InstanceDoublee;
   etat.toJSON = () => {
     const copie: Record<string, unknown> = {};
     for (const [cle, valeur] of Object.entries(etat)) {
-      if (cle === 'toJSON' || cle === 'update' || cle === 'destroy') continue;
-      copie[cle] = valeur;
+      if (!METHODES.has(cle)) copie[cle] = valeur;
     }
     return copie;
   };
+  etat.get = jest.fn((champ?: unknown) =>
+    typeof champ === 'string' ? etat[champ] : etat.toJSON()
+  );
+  etat.set = jest.fn((champs: Record<string, unknown>) => Object.assign(etat, champs));
+  etat.changed = jest.fn(() => false);
+  etat.save = jest.fn(async () => etat);
   etat.update = jest.fn(async (champs: Record<string, unknown>) => {
     Object.assign(etat, champs);
     return etat;
@@ -66,20 +81,6 @@ export function administrateur(surcharges: Record<string, unknown> = {}): Instan
     password_hash: '$2b$04$empreintedetestquineserapascomparee0000000000000000000',
     name: 'Camille Rousseau',
     job_title: 'Comptabilité',
-    ...surcharges,
-  });
-}
-
-// Article COMPLET : toutes les colonnes du modèle Article, le prix en CHAÎNE comme la base le rend.
-export function article(surcharges: Record<string, unknown> = {}): InstanceDoublee {
-  return instance({
-    id: ID_ARTICLE,
-    reference: 'AB-12',
-    name: 'Stylo bille',
-    // DECIMAL(10,2) : chaîne côté base.
-    price: '12.50',
-    comment: 'Vendu par lot de dix.',
-    is_active: true,
     ...surcharges,
   });
 }
@@ -134,14 +135,67 @@ export function conversion(surcharges: Record<string, unknown> = {}): InstanceDo
 export function entreeHistorique(surcharges: Record<string, unknown> = {}) {
   return {
     id: '9007',
-    entity_type: 'article',
-    entity_id: ID_ARTICLE,
+    entity_type: 'recipe',
+    entity_id: ID_RECETTE,
     action: 'updated',
-    changes: { price: { avant: '12.50', apres: '13.00' } },
+    changes: { servings: { avant: 4, apres: 6 } },
     author_type: 'admin',
     author_id: ID_ADMIN,
     operation_id: null,
     occurred_at: new Date('2025-01-15T08:00:00.000Z'),
     ...surcharges,
   };
+}
+
+/* Recette COMPLÈTE, chargée comme la fiche la charge : toutes les colonnes du modèle Recipe, ses
+   ingrédients (chacun avec son aliment et ses conversions) et ses étapes. */
+export function recette(surcharges: Record<string, unknown> = {}): InstanceDoublee {
+  return instance({
+    id: ID_RECETTE,
+    title: 'Ratatouille',
+    description: 'Les légumes du soleil, mijotés doucement.',
+    dish_type: 'main',
+    servings: 4,
+    prep_minutes: 20,
+    cook_minutes: 45,
+    rest_minutes: null,
+    active_minutes: 30,
+    fridge_days: 4,
+    freezable: true,
+    freezer_days: 90,
+    tags: ['été', 'légumes'],
+    created_at: CREE_LE,
+    updated_at: MODIFIE_LE,
+    ingredients: [ligneDIngredient()],
+    steps: [etape()],
+    ...surcharges,
+  });
+}
+
+// Ligne d'ingrédient COMPLÈTE, avec son aliment : la quantité en CHAÎNE, comme la base rend un DECIMAL.
+export function ligneDIngredient(surcharges: Record<string, unknown> = {}): InstanceDoublee {
+  return instance({
+    id: ID_INGREDIENT,
+    id_recipe: ID_RECETTE,
+    id_food: ID_ALIMENT,
+    quantity: '2.000',
+    unit: 'tbsp',
+    size: null,
+    note: null,
+    position: 0,
+    food: aliment(),
+    ...surcharges,
+  });
+}
+
+// Étape COMPLÈTE.
+export function etape(surcharges: Record<string, unknown> = {}): InstanceDoublee {
+  return instance({
+    id: ID_ETAPE,
+    id_recipe: ID_RECETTE,
+    position: 0,
+    text: "Faire revenir les légumes dans l'huile.",
+    timer_minutes: 10,
+    ...surcharges,
+  });
 }

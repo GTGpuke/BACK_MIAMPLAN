@@ -23,7 +23,7 @@ import logger from '../../services/logger.service';
  */
 
 // Les valeurs admises, partagées avec le schéma de la route.
-export const ENTITES: readonly EntiteSuivie[] = ['article'];
+export const ENTITES: readonly EntiteSuivie[] = ['recipe'];
 export const ACTIONS: readonly ActionHistorique[] = ['created', 'updated', 'deleted'];
 export const AUTEURS: readonly AuteurHistorique[] = ['admin', 'systeme'];
 

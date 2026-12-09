@@ -40,11 +40,12 @@ import {
    traitement, un long texte recopié deux fois par ligne, un identifiant technique illisible six
    mois plus tard. */
 const CHAMPS_SECRETS: Record<EntiteSuivie, readonly string[]> = {
-  article: [],
+  recipe: [],
 };
 
+/* Les dates d'une recette : la ligne d'historique a déjà la sienne, les répéter n'apprend rien. */
 const CHAMPS_MUETS: Record<EntiteSuivie, readonly string[]> = {
-  article: [],
+  recipe: ['created_at', 'updated_at'],
 };
 
 /* Les listes sont des listes de REFUS explicite plutôt que d'autorisation : une colonne ajoutée

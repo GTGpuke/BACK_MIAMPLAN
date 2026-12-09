@@ -18,10 +18,17 @@ import { ID_ADMIN } from './doublures';
 
 /* ── Doublures des frontières externes ────────────────────────────────────────────────────────
    Sequelize n'ouvre AUCUNE connexion : l'instance partagée est remplacée par un objet minimal
-   (authenticate pour /health), et les modèles par des doublures pilotées test par test. */
+   (authenticate pour /health, transaction pour les écritures en plusieurs tables, qui exécute le
+   travail aussitôt avec une transaction factice), et les modèles par des doublures pilotées test
+   par test. */
 jest.mock('../../src/services/db/database.service', () => ({
   __esModule: true,
-  default: { authenticate: jest.fn().mockResolvedValue(undefined) },
+  default: {
+    authenticate: jest.fn().mockResolvedValue(undefined),
+    transaction: jest.fn(async (travail: (transaction: object) => Promise<unknown>) =>
+      travail({ factice: true })
+    ),
+  },
   connectDatabase: jest.fn().mockResolvedValue(undefined),
 }));
 
@@ -40,23 +47,26 @@ jest.mock('../../src/models/index', () => ({
     update: jest.fn(),
     destroy: jest.fn(),
   },
-  Article: {
+  // Historique : la route le lit, le service d'écriture y insère, jamais rien d'autre.
+  EntityHistory: { create: jest.fn(), findAll: jest.fn(), count: jest.fn() },
+  Food: { findAndCountAll: jest.fn(), findByPk: jest.fn(), create: jest.fn(), count: jest.fn() },
+  FoodConversion: { count: jest.fn(), create: jest.fn(), findOne: jest.fn() },
+  Recipe: {
     // Historique : brancherHistorique() retire puis pose ses hooks sur l'entité suivie, au montage.
     addHook: jest.fn(),
     removeHook: jest.fn(),
-    findAndCountAll: jest.fn(),
-    findByPk: jest.fn(),
     count: jest.fn(),
+    findAll: jest.fn(),
+    findByPk: jest.fn(),
     create: jest.fn(),
     // Écritures de masse : le contrôleur ne doit jamais les appeler (elles ne laissent aucune
     // trace dans l'historique). Présentes pour que les tests puissent le vérifier.
     update: jest.fn(),
     destroy: jest.fn(),
   },
-  // Historique : la route le lit, le service d'écriture y insère, jamais rien d'autre.
-  EntityHistory: { create: jest.fn(), findAll: jest.fn(), count: jest.fn() },
-  Food: { findAndCountAll: jest.fn(), findByPk: jest.fn(), create: jest.fn() },
-  FoodConversion: { count: jest.fn(), create: jest.fn(), findOne: jest.fn() },
+  // Les lignes d'une recette se remplacent en masse : elles ne sont pas suivies (trace-recette.service).
+  RecipeIngredient: { findAll: jest.fn(), destroy: jest.fn(), bulkCreate: jest.fn() },
+  RecipeStep: { destroy: jest.fn(), bulkCreate: jest.fn() },
 }));
 
 // Chargés APRÈS les doublures : app.ts tire tout le projet.
@@ -165,7 +175,7 @@ export const modeles = jest.requireMock('../../src/models/index') as Record<
 
 export const baseDeDonnees = (
   jest.requireMock('../../src/services/db/database.service') as {
-    default: { authenticate: jest.Mock };
+    default: { authenticate: jest.Mock; transaction: jest.Mock };
   }
 ).default;
 

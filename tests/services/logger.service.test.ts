@@ -128,12 +128,12 @@ describe('logger.service', () => {
 
       const ligne = formater(service.default.transports[0], {
         level: 'info',
-        message: 'Article créé.',
+        message: 'Recette créée.',
         id: 12,
       });
 
       expect(ligne).toMatch(/^\[\d{2}:\d{2}:\d{2}\] /);
-      expect(ligne).toContain(': Article créé. {"id":12}');
+      expect(ligne).toContain(': Recette créée. {"id":12}');
     });
 
     it('écrit une erreur en console par son seul message', () => {
@@ -178,13 +178,13 @@ describe('logger.service', () => {
 
       const ligne = formater(service.default.transports[0], {
         level: 'error',
-        message: 'Erreur createArticle.',
+        message: 'Erreur createRecipe.',
         id: 7,
       });
 
       expect(JSON.parse(ligne)).toMatchObject({
         level: 'error',
-        message: 'Erreur createArticle.',
+        message: 'Erreur createRecipe.',
         id: 7,
         timestamp: expect.any(String),
       });

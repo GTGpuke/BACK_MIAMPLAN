@@ -25,7 +25,7 @@ import { errorSchema, idParamsSchema, MOTIF_UUID } from '../schemas';
 /* UN FICHIER DE ROUTES DÉCRIT, IL NE DÉCIDE PAS : les règles vivent dans les contrôleurs.
    Le jeton se vérifie en `onRequest`, AVANT la validation du corps, et le schéma de RÉPONSE écrit
    la réponse : un champ qui n'y figure pas disparaît, un type qui ne correspond pas fait répondre
-   500 (voir routes/article/article.routes.ts). Les valeurs nutritionnelles et les grammes sont des
+   500 (voir routes/recipe/recipe.routes.ts). Les valeurs nutritionnelles et les grammes sont des
    DECIMAL, que la base rend en chaîne : ces schémas les rendent en nombre. */
 
 // La longueur de la colonne du nom (models/Food.ts).

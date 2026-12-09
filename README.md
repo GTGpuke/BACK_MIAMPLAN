@@ -113,14 +113,15 @@ src/
 │   ├── auth.middleware.ts                  Jeton de session, par type de compte
 │   └── management-password.middleware.ts   Mot de passe de gestion
 ├── models/
-│   ├── Admin.ts, Article.ts, EntityHistory.ts, Food.ts, FoodConversion.ts
+│   ├── Admin.ts, EntityHistory.ts, Food.ts, FoodConversion.ts
+│   ├── Recipe.ts, RecipeIngredient.ts, RecipeStep.ts
 │   └── index.ts              Point d'entrée unique des modèles, et leurs relations
 ├── routes/
 │   ├── schemas.ts            Schémas partagés (erreur, identifiant)
 │   ├── auth/                 Connexion, profil, lien de mot de passe, bornes des champs
 │   ├── admin/                Gestion des administrateurs
-│   ├── article/              La ressource d'exemple
 │   ├── food/                 Les aliments et leurs conversions
+│   ├── recipe/               Les recettes, leurs ingrédients et leurs étapes
 │   └── historique/           Lecture de l'historique d'une fiche
 ├── controllers/              Une fonction par route, mêmes dossiers que routes/
 ├── services/
@@ -130,6 +131,8 @@ src/
 │   ├── db/                   Connexion Sequelize, recherches (jokers échappés, sans accents)
 │   ├── aliments/             Listes de référence : valeurs, allergènes, régimes, unités
 │   ├── ciqual/               Lecture des fichiers de Ciqual, allergènes proposés par groupe
+│   ├── recettes/             Listes et bornes d'une recette ; poids, calories, allergènes et régime
+│   │                         calculés à la lecture ; trace de ses lignes dans l'historique
 │   ├── auth/                 Jetons, limites d'essais, mots de passe, liens, adresses
 │   └── historique/           Hooks, contexte de l'auteur, écriture, lecture des noms
 ```
@@ -151,6 +154,12 @@ avec le gabarit de la route, jamais avec le corps.
 est tracé quand même. L'auteur voyage dans un `AsyncLocalStorage`, déposé par le middleware
 d'authentification. Dans une requête, les modifications d'une même fiche s'écrivent en une seule ligne, à la
 fin. Une écriture de masse ne déclenche aucun hook : sur une table suivie, on écrit sur l'instance.
+Les ingrédients et les étapes d'une recette, eux, se remplacent en masse et ne sont pas suivis : leur trace
+s'écrit sur la recette, explicitement (`services/recettes/trace-recette.service.ts`).
+
+**Ce qu'une recette contient se calcule à la lecture**, jamais stocké : le poids de chaque ingrédient (par
+les conversions de son aliment, ou sa densité pour un volume), ses calories et ses macros, ses allergènes
+hérités et son régime. Un aliment corrigé change aussitôt les recettes qui l'emploient.
 
 **Les limites d'essais sont en mémoire du processus** (`services/auth/limite-essais.store.ts`). Elles
 supposent une seule instance du backend ; réparti sur plusieurs, cet état doit passer sur un support partagé.
@@ -185,16 +194,6 @@ Aucune route ne délivre de lien : il se crée sur le serveur (`npm run lien-mot
 
 « gestion » : l'en-tête `x-management-password`.
 
-### Articles : `/api/articles`
-
-| Méthode | Route | Accès | Rôle |
-|---|---|---|---|
-| GET | `/` | admin | Liste paginée (`page`, `limit`, `search`) : `{ data, total, page, limit }` |
-| GET | `/:id` | admin | Fiche |
-| POST | `/` | admin | Création ; référence unique, casse ignorée (409) |
-| PATCH | `/:id` | admin | Modification |
-| DELETE | `/:id` | admin | Suppression |
-
 ### Aliments : `/api/foods`
 
 | Méthode | Route | Accès | Rôle |
@@ -209,6 +208,17 @@ Aucune route ne délivre de lien : il se crée sur le serveur (`npm run lien-mot
 
 Écrire les allergènes ou le régime d'un aliment les date comme vérifiés (`allergens_checked_at`). Un aliment
 ne se supprime pas encore : il attend la corbeille.
+
+### Recettes : `/api/recipes`
+
+| Méthode | Route | Accès | Rôle |
+|---|---|---|---|
+| GET | `/` | admin | Liste paginée, triée par titre (`page`, `limit`, `search` dans le titre et les ingrédients, `dish_type`, répétable pour plusieurs types, `freezable`, `max_minutes` : préparation et cuisson réunies, `tag`) : `{ data, total, page, limit }`, chaque recette avec `kcal_per_serving` |
+| GET | `/:id` | admin | Fiche : ingrédients (avec leur poids `grams`), étapes, `nutrition` (totaux et par portion), `allergens` (avec leur origine), `diet`, `allergens_to_check` |
+| POST | `/` | admin | Création, avec ses ingrédients et ses étapes, dans une transaction |
+| PATCH | `/:id` | admin | Modification ; une liste reçue (`ingredients`, `steps`) remplace la précédente si elle diffère |
+
+Une recette ne se supprime pas encore : elle attend la corbeille.
 
 ### Historique : `/api/history`
 

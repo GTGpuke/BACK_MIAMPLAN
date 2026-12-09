@@ -1,7 +1,7 @@
 import bcrypt from 'bcrypt';
 import type { FastifyInstance } from 'fastify';
 import jwt from 'jsonwebtoken';
-import type { Model } from 'sequelize';
+import type { Model, Transaction } from 'sequelize';
 
 jest.mock('../../src/services/logger.service', () => ({
   __esModule: true,
@@ -9,7 +9,15 @@ jest.mock('../../src/services/logger.service', () => ({
 }));
 
 import { buildApp } from '../../src/app';
-import { Admin, Article, EntityHistory, Food, FoodConversion } from '../../src/models/index';
+import {
+  Admin,
+  EntityHistory,
+  Food,
+  FoodConversion,
+  Recipe,
+  RecipeIngredient,
+  RecipeStep,
+} from '../../src/models/index';
 import { REQUETE_INVALIDE } from '../../src/routes/schemas';
 import { EMPREINTE_FACTICE } from '../../src/services/auth/comparaison-empreinte.service';
 import {
@@ -22,7 +30,14 @@ import sequelize from '../../src/services/db/database.service';
 import { env } from '../../src/services/env.service';
 import { brancherHistorique } from '../../src/services/historique/hooks.service';
 import logger from '../../src/services/logger.service';
-import { ID_ADMIN, ID_ARTICLE } from '../integration/doublures';
+import {
+  CREE_LE,
+  etape,
+  ID_ADMIN,
+  ID_ALIMENT,
+  ID_RECETTE,
+  ligneDIngredient,
+} from '../integration/doublures';
 
 /* Tests de NON-RÉGRESSION : chaque cas ci-dessous fige une DÉCISION du projet, dont la perte
    silencieuse ouvrirait une faille ou ferait mentir l'application. Ils ne mesurent pas de la
@@ -109,8 +124,8 @@ function routesDecrites(app: FastifyInstance): RouteDecrite[] {
 }
 
 // L'adresse réelle d'une route décrite, ses paramètres remplacés par des valeurs valables.
-function adresse(chemin: string, id: string = ID_ARTICLE): string {
-  return chemin.replace('{entity}', 'article').replace('{id}', id).replace('{conversionId}', id);
+function adresse(chemin: string, id: string = ID_RECETTE): string {
+  return chemin.replace('{entity}', 'recipe').replace('{id}', id).replace('{conversionId}', id);
 }
 
 const cle = (route: { methode: string; chemin: string }) => `${route.methode} ${route.chemin}`;
@@ -133,12 +148,12 @@ const CORPS_VALABLES: Record<string, Record<string, unknown>> = {
   'PATCH /api/auth/me/password': { old_password: 'Ancien1!', new_password: 'NouveauMotDePasse1!' },
   'POST /api/admins/': { email: 'nouveau@exemple.invalid', name: 'Nouveau' },
   'PATCH /api/admins/{id}': { name: 'Nouveau' },
-  'POST /api/articles/': { reference: 'AB-12', name: 'Stylo bille' },
-  'PATCH /api/articles/{id}': { name: 'Stylo plume' },
   'POST /api/foods/': { name: 'Pâte à tartiner maison' },
   'PATCH /api/foods/{id}': { allergens: ['milk', 'nuts'] },
   'POST /api/foods/{id}/conversions': { unit: 'tbsp', grams: 15 },
   'PATCH /api/foods/{id}/conversions/{conversionId}': { grams: 13 },
+  'POST /api/recipes/': { title: 'Ratatouille', dish_type: 'main', servings: 4 },
+  'PATCH /api/recipes/{id}': { title: 'Ratatouille niçoise' },
 };
 
 let app: FastifyInstance;
@@ -431,27 +446,26 @@ describe('identifiant de fiche mal formé', () => {
       (route) => route.chemin.includes('{id}') && !route.chemin.startsWith('/api/history')
     );
 
-  it('porte sur toutes les routes /:id des articles, des aliments et des administrateurs', () => {
+  it('porte sur toutes les routes /:id des recettes, des aliments et des administrateurs', () => {
     expect(routesAIdentifiant().map(cle).sort()).toEqual([
       'DELETE /api/admins/{id}',
-      'DELETE /api/articles/{id}',
       'DELETE /api/foods/{id}/conversions/{conversionId}',
-      'GET /api/articles/{id}',
       'GET /api/foods/{id}',
+      'GET /api/recipes/{id}',
       'PATCH /api/admins/{id}',
-      'PATCH /api/articles/{id}',
       'PATCH /api/foods/{id}',
       'PATCH /api/foods/{id}/conversions/{conversionId}',
+      'PATCH /api/recipes/{id}',
       'POST /api/foods/{id}/conversions',
     ]);
   });
 
   // « urn:uuid:… » est une écriture valide d'un UUID pour le format « uuid » d'Ajv, pas pour la base.
-  it.each(['42', 'pas-un-identifiant', `${ID_ARTICLE}0`, `urn:uuid:${ID_ARTICLE}`])(
+  it.each(['42', 'pas-un-identifiant', `${ID_RECETTE}0`, `urn:uuid:${ID_RECETTE}`])(
     'répond 400 au format { error } pour « %s », sans jamais interroger un modèle',
     async (identifiant) => {
       const espions = [
-        jest.spyOn(Article, 'findByPk'),
+        jest.spyOn(Recipe, 'findByPk'),
         jest.spyOn(Admin, 'findByPk'),
         jest.spyOn(Admin, 'destroy'),
         jest.spyOn(Food, 'findByPk'),
@@ -481,19 +495,34 @@ describe('identifiant de fiche mal formé', () => {
 });
 
 describe('historique des fiches', () => {
-  // La fiche telle que la base la rend : chargée, et non neuve ; le prix en chaîne.
-  function ficheChargee() {
-    return Article.build(
+  // La recette telle que la base la rend : chargée, et non neuve, avec ses lignes comme les rend
+  // un chargement avec include.
+  function ficheChargee(
+    colonnes: Record<string, unknown> = {},
+    lignes: { ingredients?: unknown[]; steps?: unknown[] } = {}
+  ) {
+    const fiche = Recipe.build(
       {
-        id: ID_ARTICLE,
-        reference: 'AB-12',
-        name: 'Stylo bille',
-        price: '12.50' as unknown as number,
-        comment: null,
-        is_active: true,
+        id: ID_RECETTE,
+        title: 'Ratatouille',
+        description: null,
+        dish_type: 'main',
+        servings: 4,
+        prep_minutes: 20,
+        cook_minutes: 45,
+        rest_minutes: null,
+        active_minutes: null,
+        fridge_days: 4,
+        freezable: false,
+        freezer_days: null,
+        tags: [],
+        created_at: CREE_LE,
+        updated_at: CREE_LE,
+        ...colonnes,
       },
       { isNewRecord: false, raw: true }
     );
+    return Object.assign(fiche, { ingredients: [], steps: [], ...lignes });
   }
 
   // Les lignes d'historique écrites, dans l'ordre.
@@ -505,51 +534,233 @@ describe('historique des fiches', () => {
     return jest.spyOn(EntityHistory, 'create').mockResolvedValue({} as never);
   }
 
+  /* Une transaction sans base : le travail s'exécute, puis ce qui attend la validation part,
+     comme après un COMMIT. C'est ce qui permet de suivre les traces écrites dans une transaction. */
+  function transactionSansBase(): void {
+    jest.spyOn(sequelize, 'transaction').mockImplementation((async (
+      travail: (transaction: Transaction) => Promise<unknown>
+    ) => {
+      const apresValidation: Array<() => void> = [];
+      const transaction = {
+        afterCommit: (suite: () => void) => apresValidation.push(suite),
+      } as unknown as Transaction;
+      const resultat = await travail(transaction);
+      for (const suite of apresValidation) suite();
+      return resultat;
+    }) as never);
+  }
+
+  // Les écritures d'une modification : l'instance de la recette, et ses lignes en masse.
+  function espionnerEcritures() {
+    return {
+      recette: jest
+        .spyOn(interfaceDeRequete, 'update')
+        .mockImplementation(async (instance: Model) => [instance, 1]),
+      recetteEnMasse: jest.spyOn(interfaceDeRequete, 'bulkUpdate'),
+      lignesRetirees: jest.spyOn(interfaceDeRequete, 'bulkDelete').mockResolvedValue(0 as never),
+      lignesEcrites: jest.spyOn(interfaceDeRequete, 'bulkInsert').mockResolvedValue([] as never),
+    };
+  }
+
   const entetesDuGeste = () => ({ ...entetes(jeton()), 'x-operation-id': OPERATION });
 
-  /* LA SUPPRESSION PASSE PAR L'INSTANCE. C'est ce qui déclenche le hook, et donc l'instantané
-     qui est tout ce qu'il restera de la fiche. Le contrôleur, les hooks, le contexte de la
-     requête et le service d'écriture sont ici les vrais, sur le vrai modèle. */
-  it('la suppression d’un article passe par l’instance et écrit l’historique', async () => {
+  /* UN ENREGISTREMENT, UNE LIGNE. Les champs de la recette passent par son instance (le hook écrit
+     leur diff, après la validation) ; ses étapes et ses ingrédients se remplacent en masse, et
+     leur trace s'écrit à part (trace-recette.service). Les deux se rejoignent en une seule ligne
+     d'historique, valeurs d'avant et d'après, au nom de l'administrateur du jeton. La recette
+     elle-même ne s'écrit jamais en masse : aucun hook ne le verrait. */
+  it('la modification d’une recette écrit ses champs et ses étapes en une seule ligne', async () => {
     const historique = espionnerHistorique();
-    jest.spyOn(Article, 'findByPk').mockResolvedValue(ficheChargee());
-    const enMasse = jest.spyOn(interfaceDeRequete, 'bulkDelete');
-    const supprimer = jest.spyOn(interfaceDeRequete, 'delete').mockResolvedValue({});
+    const etapeModifiee = etape({ text: 'Laisser mijoter à couvert.' });
+    jest
+      .spyOn(Recipe, 'findByPk')
+      .mockResolvedValueOnce(ficheChargee({}, { steps: [etape()] }))
+      .mockResolvedValueOnce(
+        ficheChargee({ title: 'Ratatouille niçoise' }, { steps: [etapeModifiee] })
+      );
+    transactionSansBase();
+    const ecritures = espionnerEcritures();
 
     const reponse = await app.inject({
-      method: 'DELETE',
-      url: `/api/articles/${ID_ARTICLE}`,
+      method: 'PATCH',
+      url: `/api/recipes/${ID_RECETTE}`,
       headers: entetesDuGeste(),
+      payload: {
+        title: 'Ratatouille niçoise',
+        steps: [{ text: 'Laisser mijoter à couvert.', timer_minutes: 10 }],
+      },
     });
-    await attendre(() => historique.mock.calls.length >= 1, 'écriture de la suppression');
+    await attendre(() => historique.mock.calls.length >= 1, 'écriture de la modification');
+    for (let i = 0; i < 10; i++) await new Promise((suite) => setImmediate(suite));
 
-    expect(reponse.statusCode).toBe(204);
-    expect(reponse.body).toBe('');
-    // Une suppression d'INSTANCE, visant la clé primaire de la fiche, et aucune de masse.
-    expect(supprimer).toHaveBeenCalledTimes(1);
-    expect((supprimer.mock.calls[0][0] as Model).get('id')).toBe(ID_ARTICLE);
-    expect(supprimer.mock.calls[0][1]).toBe('article');
-    expect(supprimer.mock.calls[0][2]).toEqual({ id: ID_ARTICLE });
-    expect(enMasse).not.toHaveBeenCalled();
-    // L'instantané complet de la fiche disparue, au nom de l'administrateur du jeton.
+    expect(reponse.statusCode).toBe(200);
+    expect(reponse.json()).toMatchObject({ id: ID_RECETTE, title: 'Ratatouille niçoise' });
+    expect(ecritures.recette).toHaveBeenCalledTimes(1);
+    expect(ecritures.recetteEnMasse).not.toHaveBeenCalled();
     expect(ecrites(historique)).toEqual([
       {
-        entity_type: 'article',
-        entity_id: ID_ARTICLE,
-        action: 'deleted',
+        entity_type: 'recipe',
+        entity_id: ID_RECETTE,
+        action: 'updated',
         changes: {
-          id: { avant: null, apres: ID_ARTICLE },
-          reference: { avant: null, apres: 'AB-12' },
-          name: { avant: null, apres: 'Stylo bille' },
-          price: { avant: null, apres: '12.50' },
-          comment: { avant: null, apres: null },
-          is_active: { avant: null, apres: true },
+          title: { avant: 'Ratatouille', apres: 'Ratatouille niçoise' },
+          steps: {
+            avant: [{ text: "Faire revenir les légumes dans l'huile.", timer_minutes: 10 }],
+            apres: [{ text: 'Laisser mijoter à couvert.', timer_minutes: 10 }],
+          },
         },
         author_type: 'admin',
         author_id: ID_ADMIN,
         operation_id: OPERATION,
       },
     ]);
+  });
+
+  /* Des lignes changées SEULES modifient aussi la recette : sa date de modification suit, et la
+     trace des lignes s'écrit. La date, elle, est muette : la ligne d'historique a déjà la sienne. */
+  it('des étapes changées seules datent la recette, et n’écrivent que leur trace', async () => {
+    const historique = espionnerHistorique();
+    jest
+      .spyOn(Recipe, 'findByPk')
+      .mockResolvedValueOnce(ficheChargee({}, { steps: [etape()] }))
+      .mockResolvedValueOnce(ficheChargee({}, { steps: [] }));
+    transactionSansBase();
+    const ecritures = espionnerEcritures();
+
+    const reponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/recipes/${ID_RECETTE}`,
+      headers: entetesDuGeste(),
+      payload: { steps: [] },
+    });
+    await attendre(() => historique.mock.calls.length >= 1, 'écriture de la modification');
+    for (let i = 0; i < 10; i++) await new Promise((suite) => setImmediate(suite));
+
+    expect(reponse.statusCode).toBe(200);
+    /* Une seule écriture de la recette, qui ne porte que sa date de modification. Ce sont les
+       champs des options qui le disent : Sequelize complète l'objet des valeurs après l'appel. */
+    expect(ecritures.recette).toHaveBeenCalledTimes(1);
+    expect(ecritures.recette.mock.calls[0][4]).toMatchObject({ fields: ['updated_at'] });
+    expect(ecritures.lignesRetirees).toHaveBeenCalledTimes(1);
+    expect(ecrites(historique)).toEqual([
+      expect.objectContaining({
+        action: 'updated',
+        changes: {
+          steps: {
+            avant: [{ text: "Faire revenir les légumes dans l'huile.", timer_minutes: 10 }],
+            apres: [],
+          },
+        },
+      }),
+    ]);
+  });
+
+  /* L'écran renvoie toute la recette à chaque enregistrement. Ce qui n'a pas changé ne s'écrit
+     pas, et n'écrit aucune ligne d'historique : ni un champ renvoyé tel quel, ni une quantité
+     DECIMAL lue en chaîne (« 2.000 ») et renvoyée en nombre (2). */
+  it('une recette renvoyée telle quelle n’écrit rien, même si ses quantités changent de forme', async () => {
+    const historique = espionnerHistorique();
+    jest
+      .spyOn(Recipe, 'findByPk')
+      .mockResolvedValue(ficheChargee({}, { ingredients: [ligneDIngredient()], steps: [etape()] }));
+    jest.spyOn(Food, 'count').mockResolvedValue(1);
+    transactionSansBase();
+    const ecritures = espionnerEcritures();
+
+    const reponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/recipes/${ID_RECETTE}`,
+      headers: entetesDuGeste(),
+      payload: {
+        title: 'Ratatouille',
+        servings: 4,
+        ingredients: [{ id_food: ID_ALIMENT, quantity: 2, unit: 'tbsp', size: null, note: null }],
+        steps: [{ text: "Faire revenir les légumes dans l'huile.", timer_minutes: 10 }],
+      },
+    });
+    for (let i = 0; i < 10; i++) await new Promise((suite) => setImmediate(suite));
+
+    expect(reponse.statusCode).toBe(200);
+    expect(ecritures.recette).not.toHaveBeenCalled();
+    expect(ecritures.lignesRetirees).not.toHaveBeenCalled();
+    expect(ecritures.lignesEcrites).not.toHaveBeenCalled();
+    expect(historique).not.toHaveBeenCalled();
+  });
+
+  // L'instantané de création est le point de départ de toute la frise d'une fiche.
+  it('la création d’une recette écrit son instantané, sans ses dates', async () => {
+    const historique = espionnerHistorique();
+    transactionSansBase();
+    jest.spyOn(interfaceDeRequete, 'bulkDelete').mockResolvedValue(0 as never);
+    jest.spyOn(interfaceDeRequete, 'insert').mockImplementation(async (instance) => {
+      // Comme la base : elle génère la clé primaire et la rend avec la ligne.
+      instance?.set('id', ID_RECETTE, { raw: true });
+      return [instance, 1];
+    });
+    jest.spyOn(Recipe, 'findByPk').mockResolvedValue(ficheChargee());
+
+    const reponse = await app.inject({
+      method: 'POST',
+      url: '/api/recipes',
+      headers: entetes(jeton()),
+      payload: { title: 'Ratatouille', dish_type: 'main', servings: 4 },
+    });
+    await attendre(() => historique.mock.calls.length >= 1, 'écriture de la création');
+
+    expect(reponse.statusCode).toBe(201);
+    expect(ecrites(historique)).toEqual([
+      {
+        entity_type: 'recipe',
+        entity_id: ID_RECETTE,
+        action: 'created',
+        changes: {
+          id: { avant: null, apres: ID_RECETTE },
+          title: { avant: null, apres: 'Ratatouille' },
+          description: { avant: null, apres: null },
+          dish_type: { avant: null, apres: 'main' },
+          servings: { avant: null, apres: 4 },
+          prep_minutes: { avant: null, apres: null },
+          cook_minutes: { avant: null, apres: null },
+          rest_minutes: { avant: null, apres: null },
+          active_minutes: { avant: null, apres: null },
+          fridge_days: { avant: null, apres: null },
+          freezable: { avant: null, apres: false },
+          freezer_days: { avant: null, apres: null },
+          tags: { avant: null, apres: [] },
+        },
+        author_type: 'admin',
+        author_id: ID_ADMIN,
+        // Sans en-tête x-operation-id, la ligne n'appartient à aucune opération.
+        operation_id: null,
+      },
+    ]);
+  });
+
+  /* LA SUPPRESSION PASSERA PAR L'INSTANCE. Aucune route ne supprime encore une recette (la
+     corbeille viendra, cahier des charges §17.2) ; quand elle viendra, elle chargera l'instance :
+     c'est ce qui déclenche le hook, et donc l'instantané qui est tout ce qu'il restera de la
+     fiche. Hors requête, l'auteur est le système. */
+  it('la suppression d’une recette par son instance écrit son instantané complet', async () => {
+    const historique = espionnerHistorique();
+    jest.spyOn(interfaceDeRequete, 'delete').mockResolvedValue({});
+
+    await ficheChargee({ tags: ['été'] }).destroy();
+    await attendre(() => historique.mock.calls.length >= 1, 'écriture de la suppression');
+
+    expect(ecrites(historique)).toEqual([
+      expect.objectContaining({
+        entity_type: 'recipe',
+        entity_id: ID_RECETTE,
+        action: 'deleted',
+        changes: expect.objectContaining({
+          title: { avant: null, apres: 'Ratatouille' },
+          tags: { avant: null, apres: ['été'] },
+        }),
+        author_type: 'systeme',
+      }),
+    ]);
+    // Les dates sont muettes : la ligne d'historique porte déjà la sienne.
+    expect(Object.keys(ecrites(historique)[0].changes as object)).not.toContain('created_at');
   });
 
   /* BRANCHER DEUX FOIS NE DOUBLE AUCUNE TRACE. Sequelize empile chaque addHook, même sous un nom
@@ -574,161 +785,36 @@ describe('historique des fiches', () => {
     const historique = espionnerHistorique();
     jest.spyOn(interfaceDeRequete, 'bulkDelete').mockResolvedValue({});
 
-    await Article.destroy({ where: { id: ID_ARTICLE } });
+    await Recipe.destroy({ where: { id: ID_RECETTE } });
     for (let i = 0; i < 10; i++) await new Promise((suite) => setImmediate(suite));
 
     expect(historique).not.toHaveBeenCalled();
-  });
-
-  // Sans l'avant et l'après, l'historique dirait qu'une fiche a changé sans dire quoi.
-  it('la modification d’un article écrit son diff, valeurs d’avant et d’après', async () => {
-    const historique = espionnerHistorique();
-    jest.spyOn(Article, 'findByPk').mockResolvedValue(ficheChargee());
-    jest.spyOn(Article, 'count').mockResolvedValue(0);
-    const enMasse = jest.spyOn(interfaceDeRequete, 'bulkUpdate');
-    jest
-      .spyOn(interfaceDeRequete, 'update')
-      .mockImplementation(async (instance: Model) => [instance, 1]);
-
-    const reponse = await app.inject({
-      method: 'PATCH',
-      url: `/api/articles/${ID_ARTICLE}`,
-      headers: entetesDuGeste(),
-      payload: { name: 'Stylo plume', price: 15 },
-    });
-    await attendre(() => historique.mock.calls.length >= 1, 'écriture de la modification');
-
-    expect(reponse.statusCode).toBe(200);
-    expect(reponse.json()).toMatchObject({ id: ID_ARTICLE, name: 'Stylo plume', price: 15 });
-    expect(enMasse).not.toHaveBeenCalled();
-    // Seuls les champs touchés, avec la valeur que la base portait avant.
-    expect(ecrites(historique)).toEqual([
-      {
-        entity_type: 'article',
-        entity_id: ID_ARTICLE,
-        action: 'updated',
-        changes: {
-          name: { avant: 'Stylo bille', apres: 'Stylo plume' },
-          price: { avant: '12.50', apres: 15 },
-        },
-        author_type: 'admin',
-        author_id: ID_ADMIN,
-        operation_id: OPERATION,
-      },
-    ]);
-  });
-
-  // Une écriture qui ne change rien n'est pas un événement : aucune ligne.
-  it('une modification qui ne change aucune valeur n’écrit rien', async () => {
-    const historique = espionnerHistorique();
-    jest.spyOn(Article, 'findByPk').mockResolvedValue(ficheChargee());
-    const ecrire = jest
-      .spyOn(interfaceDeRequete, 'update')
-      .mockImplementation(async (instance: Model) => [instance, 1]);
-
-    const reponse = await app.inject({
-      method: 'PATCH',
-      url: `/api/articles/${ID_ARTICLE}`,
-      headers: entetesDuGeste(),
-      payload: { name: 'Stylo bille', is_active: true },
-    });
-    for (let i = 0; i < 10; i++) await new Promise((suite) => setImmediate(suite));
-
-    expect(reponse.statusCode).toBe(200);
-    expect(ecrire).not.toHaveBeenCalled();
-    expect(historique).not.toHaveBeenCalled();
-  });
-
-  /* Une colonne DECIMAL se lit en chaîne (« 12.50 ») et se réécrit en nombre (12.5). Un écran qui
-     renvoie toute la fiche à chaque enregistrement écrirait sinon une fausse ligne
-     « 12.50 → 12.5 » à chaque fois. */
-  it('un prix renvoyé à l’identique n’écrit aucune ligne, même s’il change de forme', async () => {
-    const historique = espionnerHistorique();
-    const fiche = ficheChargee();
-    jest.spyOn(Article, 'findByPk').mockResolvedValue(fiche);
-    jest
-      .spyOn(interfaceDeRequete, 'update')
-      .mockImplementation(async (instance: Model) => [instance, 1]);
-
-    const reponse = await app.inject({
-      method: 'PATCH',
-      url: `/api/articles/${ID_ARTICLE}`,
-      headers: entetesDuGeste(),
-      payload: { price: Number(fiche.price) },
-    });
-    for (let i = 0; i < 10; i++) await new Promise((suite) => setImmediate(suite));
-
-    expect(reponse.statusCode).toBe(200);
-    expect(historique).not.toHaveBeenCalled();
-  });
-
-  // L'instantané de création est le point de départ de toute la frise d'une fiche.
-  it('la création d’un article écrit son instantané', async () => {
-    const historique = espionnerHistorique();
-    jest.spyOn(Article, 'count').mockResolvedValue(0);
-    jest.spyOn(interfaceDeRequete, 'insert').mockImplementation(async (instance) => {
-      // Comme la base : elle génère la clé primaire et la rend avec la ligne.
-      instance?.set('id', ID_ARTICLE, { raw: true });
-      return [instance, 1];
-    });
-
-    const reponse = await app.inject({
-      method: 'POST',
-      url: '/api/articles',
-      headers: entetes(jeton()),
-      payload: { reference: 'AB-12', name: 'Stylo bille', price: 12.5 },
-    });
-    await attendre(() => historique.mock.calls.length >= 1, 'écriture de la création');
-
-    expect(reponse.statusCode).toBe(201);
-    expect(reponse.json()).toEqual({
-      id: ID_ARTICLE,
-      reference: 'AB-12',
-      name: 'Stylo bille',
-      price: 12.5,
-      comment: null,
-      is_active: true,
-    });
-    expect(ecrites(historique)).toEqual([
-      {
-        entity_type: 'article',
-        entity_id: ID_ARTICLE,
-        action: 'created',
-        changes: {
-          id: { avant: null, apres: ID_ARTICLE },
-          reference: { avant: null, apres: 'AB-12' },
-          name: { avant: null, apres: 'Stylo bille' },
-          price: { avant: null, apres: 12.5 },
-          comment: { avant: null, apres: null },
-          is_active: { avant: null, apres: true },
-        },
-        author_type: 'admin',
-        author_id: ID_ADMIN,
-        // Sans en-tête x-operation-id, la ligne n'appartient à aucune opération.
-        operation_id: null,
-      },
-    ]);
   });
 
   /* Une panne d'historique ne fait JAMAIS échouer l'action qu'elle observe : la trace est écrite
      après l'action, et un échec remonté ferait croire à l'utilisateur que sa modification n'a
      pas eu lieu. */
-  it('une panne de l’historique ne fait pas échouer la suppression', async () => {
+  it('une panne de l’historique ne fait pas échouer la modification', async () => {
     const historique = jest
       .spyOn(EntityHistory, 'create')
       .mockRejectedValue(new Error('table entity_history absente'));
-    jest.spyOn(Article, 'findByPk').mockResolvedValue(ficheChargee());
-    jest.spyOn(interfaceDeRequete, 'delete').mockResolvedValue({});
+    jest
+      .spyOn(Recipe, 'findByPk')
+      .mockResolvedValueOnce(ficheChargee())
+      .mockResolvedValueOnce(ficheChargee({ servings: 6 }));
+    transactionSansBase();
+    espionnerEcritures();
 
     const reponse = await app.inject({
-      method: 'DELETE',
-      url: `/api/articles/${ID_ARTICLE}`,
+      method: 'PATCH',
+      url: `/api/recipes/${ID_RECETTE}`,
       headers: entetes(jeton()),
+      payload: { servings: 6 },
     });
     await attendre(() => historique.mock.calls.length >= 1, 'tentative d’écriture');
     await attendre(() => journal.error.mock.calls.length >= 1, 'journalisation de la panne');
 
-    expect(reponse.statusCode).toBe(204);
+    expect(reponse.statusCode).toBe(200);
     expect(journal.error.mock.calls[0][0]).toContain("l'action métier, elle, a bien eu lieu");
   });
 
@@ -749,7 +835,7 @@ describe('historique des fiches', () => {
 
       const reponse = await app.inject({
         method: methode,
-        url: `/api/history/article/${ID_ARTICLE}`,
+        url: `/api/history/recipe/${ID_RECETTE}`,
         headers: entetes(jeton()),
         payload: {},
       });
@@ -770,12 +856,46 @@ describe('colonnes des modèles et schémas de réponse', () => {
     return Object.keys(schema?.properties ?? {});
   }
 
-  it('sert chaque colonne du modèle Article, sur la fiche, la création et la modification', () => {
-    const colonnes = Object.keys(Article.getAttributes()).sort();
+  // La fiche d'une recette porte en plus ses lignes et ce qu'elle contient, calculé à la lecture.
+  it('sert chaque colonne du modèle Recipe, sur la fiche, la création et la modification', () => {
+    const colonnes = Object.keys(Recipe.getAttributes());
+    const calcules = ['nutrition', 'allergens', 'diet', 'allergens_to_check'];
+    const fiche = [...colonnes, 'ingredients', 'steps', ...calcules].sort();
 
-    expect(champsServis('GET', '/api/articles/{id}', '200').sort()).toEqual(colonnes);
-    expect(champsServis('POST', '/api/articles/', '201').sort()).toEqual(colonnes);
-    expect(champsServis('PATCH', '/api/articles/{id}', '200').sort()).toEqual(colonnes);
+    expect(champsServis('GET', '/api/recipes/{id}', '200').sort()).toEqual(fiche);
+    expect(champsServis('POST', '/api/recipes/', '201').sort()).toEqual(fiche);
+    expect(champsServis('PATCH', '/api/recipes/{id}', '200').sort()).toEqual(fiche);
+  });
+
+  // Dans la liste, une recette porte ses colonnes et l'énergie d'une portion.
+  it('sert chaque colonne du modèle Recipe dans la liste', () => {
+    const liste = routesDecrites(app).find((r) => cle(r) === 'GET /api/recipes/');
+    const schema = liste?.operation.responses?.['200']?.content?.['application/json']?.schema as {
+      properties: { data: { items: { properties: object } } };
+    };
+    const colonnes = Object.keys(Recipe.getAttributes());
+
+    expect(Object.keys(schema.properties.data.items.properties).sort()).toEqual(
+      [...colonnes, 'kcal_per_serving', 'kcal_complete'].sort()
+    );
+  });
+
+  /* Une ligne se lit toujours depuis sa recette, dans l'ordre : ni la clé de sa recette ni sa
+     position ne sortent. Un ingrédient porte en plus son aliment et son poids calculé. */
+  it('sert chaque colonne des ingrédients et des étapes, sauf leur recette et leur position', () => {
+    const fiche = routesDecrites(app).find((r) => cle(r) === 'GET /api/recipes/{id}');
+    const schema = fiche?.operation.responses?.['200']?.content?.['application/json']?.schema as {
+      properties: Record<'ingredients' | 'steps', { items: { properties: object } }>;
+    };
+    const servies = (attributs: object) =>
+      Object.keys(attributs).filter((nom) => !['id_recipe', 'position'].includes(nom));
+
+    expect(Object.keys(schema.properties.ingredients.items.properties).sort()).toEqual(
+      [...servies(RecipeIngredient.getAttributes()), 'food', 'grams'].sort()
+    );
+    expect(Object.keys(schema.properties.steps.items.properties).sort()).toEqual(
+      servies(RecipeStep.getAttributes()).sort()
+    );
   });
 
   // La fiche d'un aliment porte en plus ses conversions, que la liste ne charge pas.

@@ -15,7 +15,7 @@ import sequelize from '../services/db/database.service';
    hooks.service, dans les listes de champs de historique.service, dans ENTITES
    (historique.controller) et dans la contrainte CHECK de la table (script SQL). Une valeur hors
    liste rendrait la ligne introuvable depuis la fiche, en silence. */
-export type EntiteSuivie = 'article';
+export type EntiteSuivie = 'recipe';
 
 // Les trois actions décrivent une ÉCRITURE sur la fiche.
 export type ActionHistorique = 'created' | 'updated' | 'deleted';

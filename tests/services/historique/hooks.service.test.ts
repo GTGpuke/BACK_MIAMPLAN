@@ -9,7 +9,7 @@ function modeleDouble() {
 }
 
 jest.mock('../../../src/models/index', () => ({
-  Article: modeleDouble(),
+  Recipe: modeleDouble(),
   // Présents dans le registre, volontairement NON suivis : ils ne doivent recevoir aucun hook.
   Admin: modeleDouble(),
   EntityHistory: modeleDouble(),
@@ -63,7 +63,7 @@ beforeEach(() => {
 
 describe('pose des hooks', () => {
   it('pose création, modification et suppression sur l’entité suivie', () => {
-    const moments = modeles.Article.addHook.mock.calls.map((c: unknown[]) => c[0]);
+    const moments = modeles.Recipe.addHook.mock.calls.map((c: unknown[]) => c[0]);
 
     expect(moments.sort()).toEqual(['afterCreate', 'afterDestroy', 'afterUpdate']);
   });
@@ -79,35 +79,35 @@ describe('pose des hooks', () => {
      celui du même nom. L'effet réel, sur le vrai modèle, est figé dans les invariants. */
   it('retire chaque hook du même nom avant de le poser', () => {
     for (const [moment, nom] of [
-      ['afterCreate', 'historique:article:creation'],
-      ['afterUpdate', 'historique:article:modification'],
-      ['afterDestroy', 'historique:article:suppression'],
+      ['afterCreate', 'historique:recipe:creation'],
+      ['afterUpdate', 'historique:recipe:modification'],
+      ['afterDestroy', 'historique:recipe:suppression'],
     ]) {
-      const retrait = modeles.Article.removeHook.mock.calls.findIndex(
+      const retrait = modeles.Recipe.removeHook.mock.calls.findIndex(
         (c: unknown[]) => c[0] === moment && c[1] === nom
       );
-      const pose = modeles.Article.addHook.mock.calls.findIndex(
+      const pose = modeles.Recipe.addHook.mock.calls.findIndex(
         (c: unknown[]) => c[0] === moment && c[1] === nom
       );
       expect(retrait).toBeGreaterThanOrEqual(0);
-      expect(modeles.Article.removeHook.mock.invocationCallOrder[retrait]).toBeLessThan(
-        modeles.Article.addHook.mock.invocationCallOrder[pose]
+      expect(modeles.Recipe.removeHook.mock.invocationCallOrder[retrait]).toBeLessThan(
+        modeles.Recipe.addHook.mock.invocationCallOrder[pose]
       );
     }
   });
 
   // Les hooks sont NOMMÉS, toujours des mêmes noms : c'est ce qui permet de les retirer.
   it('pose ses hooks sous les mêmes noms à chaque branchement', () => {
-    const noms = () => modeles.Article.addHook.mock.calls.map((c: unknown[]) => c[1]).sort();
+    const noms = () => modeles.Recipe.addHook.mock.calls.map((c: unknown[]) => c[1]).sort();
     const attendus = [
-      'historique:article:creation',
-      'historique:article:modification',
-      'historique:article:suppression',
+      'historique:recipe:creation',
+      'historique:recipe:modification',
+      'historique:recipe:suppression',
     ];
     expect(noms()).toEqual(attendus);
 
     // Un second branchement repose EXACTEMENT les mêmes noms.
-    modeles.Article.addHook.mockClear();
+    modeles.Recipe.addHook.mockClear();
     brancherHistorique();
     expect(noms()).toEqual(attendus);
   });
@@ -118,11 +118,11 @@ describe('ce que les hooks enregistrent', () => {
     service.instantaneDeLInstance.mockReturnValue({ name: { avant: null, apres: 'Stylo' } });
     const ligne = instance({ id: 'abc' });
 
-    rappel(modeles.Article, 'afterCreate')(ligne, {});
+    rappel(modeles.Recipe, 'afterCreate')(ligne, {});
 
-    expect(service.instantaneDeLInstance).toHaveBeenCalledWith('article', ligne);
+    expect(service.instantaneDeLInstance).toHaveBeenCalledWith('recipe', ligne);
     expect(service.enregistrer).toHaveBeenCalledTimes(1);
-    expect(service.enregistrer).toHaveBeenCalledWith('article', 'abc', 'created', {
+    expect(service.enregistrer).toHaveBeenCalledWith('recipe', 'abc', 'created', {
       name: { avant: null, apres: 'Stylo' },
     });
   });
@@ -131,10 +131,10 @@ describe('ce que les hooks enregistrent', () => {
     service.diffDeLInstance.mockReturnValue({ comment: { avant: null, apres: 'ok' } });
     const ligne = instance({ id: 'abc' });
 
-    rappel(modeles.Article, 'afterUpdate')(ligne, {});
+    rappel(modeles.Recipe, 'afterUpdate')(ligne, {});
 
-    expect(service.diffDeLInstance).toHaveBeenCalledWith('article', ligne);
-    expect(service.enregistrer).toHaveBeenCalledWith('article', 'abc', 'updated', {
+    expect(service.diffDeLInstance).toHaveBeenCalledWith('recipe', ligne);
+    expect(service.enregistrer).toHaveBeenCalledWith('recipe', 'abc', 'updated', {
       comment: { avant: null, apres: 'ok' },
     });
   });
@@ -143,7 +143,7 @@ describe('ce que les hooks enregistrent', () => {
   it('n’écrit rien quand le diff est vide', () => {
     service.diffDeLInstance.mockReturnValue(null);
 
-    rappel(modeles.Article, 'afterUpdate')(instance({ id: 'abc' }), {});
+    rappel(modeles.Recipe, 'afterUpdate')(instance({ id: 'abc' }), {});
 
     expect(service.enregistrer).not.toHaveBeenCalled();
   });
@@ -152,9 +152,9 @@ describe('ce que les hooks enregistrent', () => {
   it('une suppression : instantané complet de la ligne qui disparaît', () => {
     service.instantaneDeLInstance.mockReturnValue({ reference: { avant: null, apres: 'AB-12' } });
 
-    rappel(modeles.Article, 'afterDestroy')(instance({ id: 'abc' }), {});
+    rappel(modeles.Recipe, 'afterDestroy')(instance({ id: 'abc' }), {});
 
-    expect(service.enregistrer).toHaveBeenCalledWith('article', 'abc', 'deleted', {
+    expect(service.enregistrer).toHaveBeenCalledWith('recipe', 'abc', 'deleted', {
       reference: { avant: null, apres: 'AB-12' },
     });
   });
@@ -164,15 +164,15 @@ describe('ce que les hooks enregistrent', () => {
   it('rattache la trace à la clé primaire, en texte, pas à la référence', () => {
     service.instantaneDeLInstance.mockReturnValue({});
 
-    rappel(modeles.Article, 'afterCreate')(instance({ id: 4871, reference: 'AB-12' }), {});
+    rappel(modeles.Recipe, 'afterCreate')(instance({ id: 4871, reference: 'AB-12' }), {});
 
-    expect(service.enregistrer).toHaveBeenCalledWith('article', '4871', 'created', {});
+    expect(service.enregistrer).toHaveBeenCalledWith('recipe', '4871', 'created', {});
   });
 
   it('écrit aussitôt quand l’option de transaction est nulle', () => {
     service.instantaneDeLInstance.mockReturnValue({});
 
-    rappel(modeles.Article, 'afterDestroy')(instance({ id: 'abc' }), { transaction: null });
+    rappel(modeles.Recipe, 'afterDestroy')(instance({ id: 'abc' }), { transaction: null });
 
     expect(service.enregistrer).toHaveBeenCalledTimes(1);
   });
@@ -187,9 +187,9 @@ describe('dans une transaction', () => {
     service.instantaneDeLInstance.mockReturnValue({ name: { avant: null, apres: 'Stylo' } });
     service.diffDeLInstance.mockReturnValue({ name: { avant: 'A', apres: 'B' } });
 
-    rappel(modeles.Article, 'afterCreate')(instance({ id: 'abc' }), { transaction: t });
-    rappel(modeles.Article, 'afterUpdate')(instance({ id: 'abc' }), { transaction: t });
-    rappel(modeles.Article, 'afterDestroy')(instance({ id: 'abc' }), { transaction: t });
+    rappel(modeles.Recipe, 'afterCreate')(instance({ id: 'abc' }), { transaction: t });
+    rappel(modeles.Recipe, 'afterUpdate')(instance({ id: 'abc' }), { transaction: t });
+    rappel(modeles.Recipe, 'afterDestroy')(instance({ id: 'abc' }), { transaction: t });
 
     // Rien tant que la transaction n'est pas validée : annulée, elle ne laisserait aucune trace.
     expect(service.enregistrer).not.toHaveBeenCalled();
@@ -209,14 +209,14 @@ describe('dans une transaction', () => {
     const t = transaction();
     service.diffDeLInstance.mockReturnValue({ price: { avant: 10, apres: 12 } });
 
-    rappel(modeles.Article, 'afterUpdate')(instance({ id: 'abc' }), { transaction: t });
+    rappel(modeles.Recipe, 'afterUpdate')(instance({ id: 'abc' }), { transaction: t });
 
     expect(service.diffDeLInstance).toHaveBeenCalledTimes(1);
     // À la validation, le diff a changé de valeur : c'est le premier qui est écrit.
     service.diffDeLInstance.mockReturnValue(null);
     t.valider();
     expect(service.diffDeLInstance).toHaveBeenCalledTimes(1);
-    expect(service.enregistrer).toHaveBeenCalledWith('article', 'abc', 'updated', {
+    expect(service.enregistrer).toHaveBeenCalledWith('recipe', 'abc', 'updated', {
       price: { avant: 10, apres: 12 },
     });
   });
@@ -225,7 +225,7 @@ describe('dans une transaction', () => {
     const t = transaction();
     service.diffDeLInstance.mockReturnValue(null);
 
-    rappel(modeles.Article, 'afterUpdate')(instance({ id: 'abc' }), { transaction: t });
+    rappel(modeles.Recipe, 'afterUpdate')(instance({ id: 'abc' }), { transaction: t });
     t.valider();
 
     expect(t.afterCommit).not.toHaveBeenCalled();

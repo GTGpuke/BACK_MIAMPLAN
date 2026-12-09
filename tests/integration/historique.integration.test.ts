@@ -1,6 +1,6 @@
 import { Op } from 'sequelize';
 import { REQUETE_INVALIDE } from '../../src/routes/schemas';
-import { entreeHistorique, ID_ARTICLE, ID_AUTRE_ADMIN, reinitialiserModeles } from './doublures';
+import { entreeHistorique, ID_AUTRE_ADMIN, ID_RECETTE, reinitialiserModeles } from './doublures';
 import {
   entetes,
   fermerApplication,
@@ -32,7 +32,7 @@ afterAll(async () => {
   await fermerApplication();
 });
 
-function lire(requete = '', fiche: string = ID_ARTICLE, entite = 'article') {
+function lire(requete = '', fiche: string = ID_RECETTE, entite = 'recipe') {
   return obtenirApplication().then((app) =>
     app.inject({
       method: 'GET',
@@ -63,7 +63,7 @@ describe('GET /api/history/:entity/:id : sérialisation', () => {
           // BIGINT rendu en chaîne par la base, servi en entier.
           id: 9007,
           action: 'updated',
-          changes: { price: { avant: '12.50', apres: '13.00' } },
+          changes: { servings: { avant: 4, apres: 6 } },
           author_type: 'admin',
           author_label: 'Camille Rousseau',
           operation_id: '99999999-8888-4777-8666-555555555555',
@@ -82,10 +82,10 @@ describe('GET /api/history/:entity/:id : sérialisation', () => {
      valeur doit ressortir telle qu'elle a été écrite, quel que soit son type. */
   it('sert le diff tel quel, quelle que soit la forme des valeurs', async () => {
     const changes = {
-      name: { avant: 'Stylo bille', apres: 'Stylo plume' },
-      price: { avant: '12.50', apres: 13 },
-      is_active: { avant: true, apres: false },
-      comment: { avant: null, apres: '' },
+      title: { avant: 'Ratatouille', apres: 'Ratatouille niçoise' },
+      servings: { avant: 4, apres: 6 },
+      freezable: { avant: true, apres: false },
+      description: { avant: null, apres: '' },
       zero: { avant: 0, apres: null },
       liste: { avant: [1, 'deux'], apres: { imbrique: { profond: true } } },
     };
@@ -100,12 +100,12 @@ describe('GET /api/history/:entity/:id : sérialisation', () => {
   // L'instantané d'une création ou d'une suppression : la fiche entière, champ par champ.
   it('sert l’instantané complet d’une création et d’une suppression', async () => {
     const instantane = {
-      id: { avant: null, apres: ID_ARTICLE },
-      reference: { avant: null, apres: 'AB-12' },
-      name: { avant: null, apres: 'Stylo bille' },
-      price: { avant: null, apres: '12.50' },
-      comment: { avant: null, apres: null },
-      is_active: { avant: null, apres: true },
+      id: { avant: null, apres: ID_RECETTE },
+      title: { avant: null, apres: 'Ratatouille' },
+      dish_type: { avant: null, apres: 'main' },
+      servings: { avant: null, apres: 4 },
+      description: { avant: null, apres: null },
+      freezable: { avant: null, apres: true },
     };
     modeles.EntityHistory.findAll.mockResolvedValue([
       entreeHistorique({ id: '12', action: 'deleted', changes: instantane }),
@@ -207,7 +207,7 @@ describe('GET /api/history/:entity/:id : filtres et pagination', () => {
     await lire();
 
     expect(optionsDeLecture()).toEqual({
-      where: { [Op.and]: [{ entity_type: 'article' }, { entity_id: ID_ARTICLE }] },
+      where: { [Op.and]: [{ entity_type: 'recipe' }, { entity_id: ID_RECETTE }] },
       order: [['id', 'DESC']],
       limit: 26,
       raw: true,
@@ -232,8 +232,8 @@ describe('GET /api/history/:entity/:id : filtres et pagination', () => {
     const [commun, curseur] = options.where[Op.and];
     expect(curseur).toEqual({ id: { [Op.gt]: 5 } });
     expect(commun[Op.and].slice(0, 4)).toEqual([
-      { entity_type: 'article' },
-      { entity_id: ID_ARTICLE },
+      { entity_type: 'recipe' },
+      { entity_id: ID_RECETTE },
       { action: 'updated' },
       { author_type: 'admin' },
     ]);
@@ -274,10 +274,10 @@ describe('GET /api/history/:entity/:id : filtres et pagination', () => {
     expect(modeles.EntityHistory.findAll).not.toHaveBeenCalled();
   });
 
-  it.each(['admin', 'entity_history', 'articles', 'ARTICLE'])(
+  it.each(['admin', 'entity_history', 'recipes', 'RECIPE'])(
     'rend 400 pour l’entité « %s », qui n’a pas d’historique',
     async (entite) => {
-      const reponse = await lire('', ID_ARTICLE, entite);
+      const reponse = await lire('', ID_RECETTE, entite);
 
       expect(reponse.statusCode).toBe(400);
       expect(reponse.json()).toEqual({ error: REQUETE_INVALIDE });
@@ -298,13 +298,13 @@ describe('GET /api/history/:entity/:id : filtres et pagination', () => {
    aucune route d'écriture, de modification ni de suppression. */
 describe('aucune écriture par l’API', () => {
   it.each(['POST', 'PUT', 'PATCH', 'DELETE'] as const)(
-    '%s /api/history/article/:id n’existe pas',
+    '%s /api/history/recipe/:id n’existe pas',
     async (methode) => {
       const app = await obtenirApplication();
 
       const reponse = await app.inject({
         method: methode,
-        url: `/api/history/article/${ID_ARTICLE}`,
+        url: `/api/history/recipe/${ID_RECETTE}`,
         headers: entetes('admin'),
         payload: { action: 'deleted' },
       });

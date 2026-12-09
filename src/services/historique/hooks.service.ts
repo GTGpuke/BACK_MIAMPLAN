@@ -1,6 +1,6 @@
 import type { Model, ModelStatic, Transaction } from 'sequelize';
 import type { EntiteSuivie } from '../../models/EntityHistory';
-import { Article } from '../../models/index';
+import { Recipe } from '../../models/index';
 import { diffDeLInstance, enregistrer, instantaneDeLInstance } from './historique.service';
 
 /* BRANCHEMENT des hooks d'historique sur les entités suivies.
@@ -22,7 +22,9 @@ import { diffDeLInstance, enregistrer, instantaneDeLInstance } from './historiqu
  */
 
 // Les entités suivies et leur modèle. Voir EntiteSuivie pour en ajouter une.
-const SUIVIS: ReadonlyArray<readonly [EntiteSuivie, ModelStatic<Model>]> = [['article', Article]];
+/* Les ingrédients et les étapes d'une recette n'y sont pas : ils se remplacent en masse, et leur
+   trace s'écrit sur la recette (services/recettes/trace-recette.service.ts). */
+const SUIVIS: ReadonlyArray<readonly [EntiteSuivie, ModelStatic<Model>]> = [['recipe', Recipe]];
 
 /* DANS UNE TRANSACTION, LA TRACE ATTEND LA VALIDATION. Une écriture faite dans une transaction
    peut encore être annulée : écrire sa trace aussitôt laisserait dans l'historique un changement

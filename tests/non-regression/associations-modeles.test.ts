@@ -8,18 +8,21 @@ jest.mock('../../src/services/logger.service', () => ({
 }));
 
 import Admin from '../../src/models/Admin';
-import Article from '../../src/models/Article';
 import EntityHistory from '../../src/models/EntityHistory';
 import Food from '../../src/models/Food';
 import FoodConversion from '../../src/models/FoodConversion';
 import * as registre from '../../src/models/index';
+import Recipe from '../../src/models/Recipe';
+import RecipeIngredient from '../../src/models/RecipeIngredient';
+import RecipeStep from '../../src/models/RecipeStep';
 import sequelize from '../../src/services/db/database.service';
 
-/* Non-régression du câblage des modèles Sequelize (src/models/index.ts et les cinq modèles).
+/* Non-régression du câblage des modèles Sequelize (src/models/index.ts et les sept modèles).
 
    Ce fichier fige ce que rien d'autre ne fige : le point d'entrée des modèles, leurs tables,
-   leurs colonnes, et leurs relations : aucune sur l'historique, une seule entre un aliment et ses
-   conversions. Renommer une table, retirer une contrainte ou ajouter une relation ne casse RIEN
+   leurs colonnes, et leurs relations : aucune sur l'historique, celles d'un aliment avec ses
+   conversions, et celles d'une recette avec ses ingrédients (chacun vers son aliment) et ses
+   étapes. Renommer une table, retirer une contrainte ou ajouter une relation ne casse RIEN
    à la compilation : la requête part, et le défaut n'apparaît qu'en base. Si l'un de ces tests casse, ce n'est pas le test qu'il faut
    adapter d'abord : c'est soit un changement voulu, à acter ici avec lui, soit une régression.
 
@@ -39,33 +42,33 @@ function colonne(modele: ModelStatic<Model>, nom: string) {
 }
 
 describe('point d’entrée des modèles', () => {
-  it('exporte Admin, Article, EntityHistory, Food et FoodConversion, et eux seuls', () => {
-    expect(Object.keys(registre).sort()).toEqual([
-      'Admin',
-      'Article',
-      'EntityHistory',
-      'Food',
-      'FoodConversion',
-    ]);
+  const MODELES = [
+    'Admin',
+    'EntityHistory',
+    'Food',
+    'FoodConversion',
+    'Recipe',
+    'RecipeIngredient',
+    'RecipeStep',
+  ];
+
+  it('exporte les sept modèles, et eux seuls', () => {
+    expect(Object.keys(registre).sort()).toEqual(MODELES);
   });
 
   // Tout le code importe les modèles du point d'entrée : ce sont les mêmes classes.
   it('exporte les classes mêmes des fichiers de modèles', () => {
     expect(registre.Admin).toBe(Admin);
-    expect(registre.Article).toBe(Article);
     expect(registre.EntityHistory).toBe(EntityHistory);
     expect(registre.Food).toBe(Food);
     expect(registre.FoodConversion).toBe(FoodConversion);
+    expect(registre.Recipe).toBe(Recipe);
+    expect(registre.RecipeIngredient).toBe(RecipeIngredient);
+    expect(registre.RecipeStep).toBe(RecipeStep);
   });
 
-  it('enregistre les cinq modèles, et eux seuls, sur l’instance partagée', () => {
-    expect(Object.keys(sequelize.models).sort()).toEqual([
-      'Admin',
-      'Article',
-      'EntityHistory',
-      'Food',
-      'FoodConversion',
-    ]);
+  it('enregistre les sept modèles, et eux seuls, sur l’instance partagée', () => {
+    expect(Object.keys(sequelize.models).sort()).toEqual(MODELES);
     expect(sequelize.getDialect()).toBe('postgres');
   });
 });
@@ -86,16 +89,19 @@ describe('relations', () => {
   });
 
   // Aucun modèle ne pointe vers l'historique non plus : la relation n'existe dans aucun sens.
-  it('ne déclare aucune association sur Admin ni sur Article', () => {
+  it('ne déclare aucune association sur Admin, ni vers l’historique', () => {
     expect(Object.keys(Admin.associations)).toEqual([]);
-    expect(Object.keys(Article.associations)).toEqual([]);
+    for (const modele of [Food, FoodConversion, Recipe, RecipeIngredient, RecipeStep]) {
+      const cibles = Object.values(modele.associations).map((relation) => relation.target);
+      expect(cibles).not.toContain(EntityHistory);
+    }
   });
 
   /* La fiche d'un aliment lit ses conversions par l'alias « conversions » (food.controller) :
      renommé, il ne casserait rien de visible, la fiche reviendrait sans conversion. Aucune
      suppression en cascade : « NO ACTION », comme la clé étrangère du script SQL. */
   it('relie un aliment à ses conversions par id_food, sous les alias « conversions » et « food »', () => {
-    expect(Object.keys(Food.associations)).toEqual(['conversions']);
+    expect(Object.keys(Food.associations)).toEqual(['conversions', 'recipe_ingredients']);
     expect(Food.associations.conversions.target).toBe(FoodConversion);
     expect(Food.associations.conversions.foreignKey).toBe('id_food');
     expect(Object.keys(FoodConversion.associations)).toEqual(['food']);
@@ -103,13 +109,45 @@ describe('relations', () => {
     expect(FoodConversion.getAttributes().id_food.references).toMatchObject({ model: 'food' });
     expect(FoodConversion.getAttributes().id_food.onDelete).toBe('NO ACTION');
   });
+
+  /* La fiche d'une recette lit ses lignes par les alias « ingredients » et « steps », et l'aliment
+     de chaque ingrédient par « food » (recipe.controller) : renommés, ils ne casseraient rien de
+     visible, la recette reviendrait vide. Aucune suppression en cascade : un aliment employé par
+     une recette ne disparaît pas avec ses lignes. */
+  it('relie une recette à ses ingrédients et à ses étapes par id_recipe', () => {
+    expect(Object.keys(Recipe.associations)).toEqual(['ingredients', 'steps']);
+    expect(Recipe.associations.ingredients.target).toBe(RecipeIngredient);
+    expect(Recipe.associations.ingredients.foreignKey).toBe('id_recipe');
+    expect(Recipe.associations.steps.target).toBe(RecipeStep);
+    expect(Recipe.associations.steps.foreignKey).toBe('id_recipe');
+    expect(Object.keys(RecipeStep.associations)).toEqual(['recipe']);
+    expect(RecipeStep.getAttributes().id_recipe.references).toMatchObject({ model: 'recipe' });
+    expect(RecipeStep.getAttributes().id_recipe.onDelete).toBe('NO ACTION');
+  });
+
+  it('relie un ingrédient à sa recette et à son aliment, sous les alias « recipe » et « food »', () => {
+    expect(Object.keys(RecipeIngredient.associations)).toEqual(['recipe', 'food']);
+    expect(RecipeIngredient.associations.recipe.target).toBe(Recipe);
+    expect(RecipeIngredient.associations.food.target).toBe(Food);
+    expect(RecipeIngredient.associations.food.foreignKey).toBe('id_food');
+    expect(Food.associations.recipe_ingredients.target).toBe(RecipeIngredient);
+    for (const [colonneLiee, table] of [
+      ['id_recipe', 'recipe'],
+      ['id_food', 'food'],
+    ] as const) {
+      const attribut = RecipeIngredient.getAttributes()[colonneLiee];
+      expect(attribut.references).toMatchObject({ model: table });
+      expect(attribut.onDelete).toBe('NO ACTION');
+    }
+  });
 });
 
 describe('tables', () => {
   const tables: Array<[string, ModelStatic<Model>, string]> = [
     ['Admin', Admin, 'admin'],
-    ['Article', Article, 'article'],
     ['EntityHistory', EntityHistory, 'entity_history'],
+    ['RecipeIngredient', RecipeIngredient, 'recipe_ingredient'],
+    ['RecipeStep', RecipeStep, 'recipe_step'],
   ];
 
   it.each(tables)('%s écrit dans sa table, sans colonnes d’horodatage', (_nom, modele, table) => {
@@ -155,48 +193,6 @@ describe('colonnes de Admin', () => {
 
   it('laisse le poste facultatif, sur 100 caractères', () => {
     expect(colonne(Admin, 'job_title')).toMatchObject({ type: 'VARCHAR(100)', allowNull: true });
-  });
-});
-
-describe('colonnes de Article', () => {
-  it('porte exactement ses six colonnes', () => {
-    expect(Object.keys(Article.getAttributes())).toEqual([
-      'id',
-      'reference',
-      'name',
-      'price',
-      'comment',
-      'is_active',
-    ]);
-  });
-
-  it('a une clé primaire UUID, générée par la base', () => {
-    expect(colonne(Article, 'id')).toMatchObject({ type: 'UUID', primaryKey: true });
-    expect(Article.getAttributes().id.defaultValue).toEqual(sequelize.literal('gen_random_uuid()'));
-  });
-
-  it('garde la référence unique et obligatoire, sur 64 caractères', () => {
-    expect(colonne(Article, 'reference')).toEqual({
-      type: 'VARCHAR(64)',
-      allowNull: false,
-      unique: true,
-      primaryKey: false,
-    });
-    expect(colonne(Article, 'name')).toMatchObject({ type: 'VARCHAR(255)', allowNull: false });
-  });
-
-  /* DECIMAL et non FLOAT : aucun arrondi binaire sur un prix. La contrepartie est connue : la
-     base rend la valeur en CHAÎNE, et le schéma de réponse de la route la rend en nombre. */
-  it('garde le prix en DECIMAL(10,2), facultatif', () => {
-    expect(colonne(Article, 'price')).toMatchObject({ type: 'DECIMAL(10,2)', allowNull: true });
-    expect(Article.getAttributes().price.type).toBeInstanceOf(DataTypes.DECIMAL);
-  });
-
-  it('laisse le commentaire facultatif, et rend un article actif par défaut', () => {
-    expect(colonne(Article, 'comment')).toMatchObject({ type: 'TEXT', allowNull: true });
-    expect(colonne(Article, 'is_active')).toMatchObject({ type: 'BOOLEAN', allowNull: false });
-    expect(Article.getAttributes().is_active.defaultValue).toBe(true);
-    expect(Article.build({ reference: 'AB-12', name: 'Stylo bille' }).is_active).toBe(true);
   });
 });
 
@@ -272,12 +268,15 @@ describe('colonnes de EntityHistory', () => {
   });
 });
 
-/* Les aliments et leurs conversions sont DATÉS par Sequelize (created_at, updated_at) : la fiche
-   dit quand une valeur a été saisie ou confirmée (cahier des charges, §17.4). */
+/* Les aliments, leurs conversions et les recettes sont DATÉS par Sequelize (created_at,
+   updated_at) : la fiche dit quand une valeur a été saisie ou confirmée (cahier des charges,
+   §17.4). Les lignes d'une recette ne le sont pas : elles se remplacent avec elle, qui porte la
+   date. */
 describe('tables datées', () => {
   it.each([
     ['Food', Food, 'food'],
     ['FoodConversion', FoodConversion, 'food_conversion'],
+    ['Recipe', Recipe, 'recipe'],
   ] as Array<[string, ModelStatic<Model>, string]>)(
     '%s écrit dans sa table, datée par Sequelize',
     (_nom, modele, table) => {
@@ -371,6 +370,126 @@ describe('colonnes de FoodConversion', () => {
     expect(colonne(FoodConversion, 'unit')).toMatchObject({
       type: 'VARCHAR(16)',
       allowNull: false,
+    });
+  });
+});
+
+describe('colonnes de Recipe', () => {
+  it('porte exactement ses quinze colonnes', () => {
+    expect(Object.keys(Recipe.getAttributes())).toEqual([
+      'id',
+      'title',
+      'description',
+      'dish_type',
+      'servings',
+      'prep_minutes',
+      'cook_minutes',
+      'rest_minutes',
+      'active_minutes',
+      'fridge_days',
+      'freezable',
+      'freezer_days',
+      'tags',
+      'created_at',
+      'updated_at',
+    ]);
+  });
+
+  it('a une clé primaire UUID, générée par la base', () => {
+    expect(colonne(Recipe, 'id')).toMatchObject({ type: 'UUID', primaryKey: true });
+    expect(Recipe.getAttributes().id.defaultValue).toEqual(sequelize.literal('gen_random_uuid()'));
+  });
+
+  it('exige le titre, le type de plat et le nombre de portions', () => {
+    expect(colonne(Recipe, 'title')).toMatchObject({ type: 'VARCHAR(255)', allowNull: false });
+    expect(colonne(Recipe, 'dish_type')).toMatchObject({ type: 'VARCHAR(16)', allowNull: false });
+    expect(colonne(Recipe, 'servings')).toMatchObject({ type: 'INTEGER', allowNull: false });
+  });
+
+  // Null dit « non renseigné » : une durée inconnue n'est pas une durée nulle.
+  it('laisse les durées et la conservation facultatives, en entiers', () => {
+    for (const nom of [
+      'prep_minutes',
+      'cook_minutes',
+      'rest_minutes',
+      'active_minutes',
+      'fridge_days',
+      'freezer_days',
+    ]) {
+      expect(colonne(Recipe, nom)).toMatchObject({ type: 'INTEGER', allowNull: true });
+    }
+  });
+
+  it('rend une recette non congelable et sans étiquette par défaut', () => {
+    expect(colonne(Recipe, 'freezable')).toMatchObject({ type: 'BOOLEAN', allowNull: false });
+    expect(colonne(Recipe, 'tags')).toMatchObject({ type: 'VARCHAR(32)[]', allowNull: false });
+    const neuve = Recipe.build({ title: 'Ratatouille', dish_type: 'main', servings: 4 });
+    expect(neuve.freezable).toBe(false);
+    expect(neuve.tags).toEqual([]);
+  });
+});
+
+describe('colonnes de RecipeIngredient', () => {
+  it('porte exactement ses huit colonnes', () => {
+    expect(Object.keys(RecipeIngredient.getAttributes())).toEqual([
+      'id',
+      'id_recipe',
+      'id_food',
+      'quantity',
+      'unit',
+      'size',
+      'note',
+      'position',
+    ]);
+  });
+
+  /* DECIMAL et non FLOAT : « 0,5 » reste 0,5. La contrepartie est connue : la base rend la valeur
+     en CHAÎNE, et le calcul comme le schéma de réponse la rendent en nombre. */
+  it('garde la quantité en DECIMAL(10,3) obligatoire', () => {
+    expect(colonne(RecipeIngredient, 'quantity')).toMatchObject({
+      type: 'DECIMAL(10,3)',
+      allowNull: false,
+    });
+    expect(RecipeIngredient.getAttributes().quantity.type).toBeInstanceOf(DataTypes.DECIMAL);
+  });
+
+  it('exige l’unité et la position, et laisse la taille et la note facultatives', () => {
+    expect(colonne(RecipeIngredient, 'unit')).toMatchObject({
+      type: 'VARCHAR(16)',
+      allowNull: false,
+    });
+    expect(colonne(RecipeIngredient, 'position')).toMatchObject({
+      type: 'INTEGER',
+      allowNull: false,
+    });
+    expect(colonne(RecipeIngredient, 'size')).toMatchObject({
+      type: 'VARCHAR(8)',
+      allowNull: true,
+    });
+    expect(colonne(RecipeIngredient, 'note')).toMatchObject({
+      type: 'VARCHAR(255)',
+      allowNull: true,
+    });
+  });
+});
+
+describe('colonnes de RecipeStep', () => {
+  it('porte exactement ses cinq colonnes', () => {
+    expect(Object.keys(RecipeStep.getAttributes())).toEqual([
+      'id',
+      'id_recipe',
+      'position',
+      'text',
+      'timer_minutes',
+    ]);
+  });
+
+  it('exige le texte et la position, et laisse la minuterie facultative', () => {
+    expect(colonne(RecipeStep, 'text')).toMatchObject({ type: 'TEXT', allowNull: false });
+    expect(colonne(RecipeStep, 'position')).toMatchObject({ type: 'INTEGER', allowNull: false });
+    expect(colonne(RecipeStep, 'timer_minutes')).toMatchObject({
+      type: 'INTEGER',
+      allowNull: true,
     });
   });
 });

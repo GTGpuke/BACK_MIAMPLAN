@@ -79,7 +79,7 @@ beforeEach(() => {
 
 describe('valeurs admises, partagées avec le schéma de la route', () => {
   it('ne connaît que l’entité suivie, les trois actions et les deux types d’auteur', () => {
-    expect(ENTITES).toEqual(['article']);
+    expect(ENTITES).toEqual(['recipe']);
     expect(ACTIONS).toEqual(['created', 'updated', 'deleted']);
     expect(AUTEURS).toEqual(['admin', 'systeme']);
   });
@@ -91,12 +91,12 @@ describe('lecture nominale', () => {
     EntityHistory.findAll.mockResolvedValue([entree(9), entree(7)]);
     const reply = fausseReponse();
 
-    await getEntityHistory(fausseRequete('article', FICHE), reply);
+    await getEntityHistory(fausseRequete('recipe', FICHE), reply);
 
     expect(optionsDuFindAll().order).toEqual([['id', 'DESC']]);
     expect(optionsDuFindAll().raw).toBe(true);
     expect(optionsDuFindAll().where).toEqual({
-      [Op.and]: [{ entity_type: 'article' }, { entity_id: FICHE }],
+      [Op.and]: [{ entity_type: 'recipe' }, { entity_id: FICHE }],
     });
     const corps = corpsEnvoye(reply);
     expect(corps.entries.map((e: { id: number }) => e.id)).toEqual([9, 7]);
@@ -112,7 +112,7 @@ describe('lecture nominale', () => {
     ]);
     const reply = fausseReponse();
 
-    await getEntityHistory(fausseRequete('article', FICHE), reply);
+    await getEntityHistory(fausseRequete('recipe', FICHE), reply);
 
     expect(corpsEnvoye(reply).entries).toEqual([
       {
@@ -135,7 +135,7 @@ describe('lecture nominale', () => {
     ]);
     const reply = fausseReponse();
 
-    await getEntityHistory(fausseRequete('article', FICHE), reply);
+    await getEntityHistory(fausseRequete('recipe', FICHE), reply);
 
     expect(corpsEnvoye(reply).entries[0].id).toBe(9007);
     expect(corpsEnvoye(reply).entries[0].occurred_at).toBe('2025-01-15T08:00:00.000Z');
@@ -152,7 +152,7 @@ describe('lecture nominale', () => {
     ]);
     const reply = fausseReponse();
 
-    await getEntityHistory(fausseRequete('article', FICHE), reply);
+    await getEntityHistory(fausseRequete('recipe', FICHE), reply);
 
     expect(
       corpsEnvoye(reply).entries.map((e: { author_label: string | null }) => e.author_label)
@@ -162,7 +162,7 @@ describe('lecture nominale', () => {
 
   /* Une entité hors liste doit être REFUSÉE et non rendre une liste vide : « aucune entrée »
      se lirait « rien ne s'est jamais passé sur cette fiche », ce qui est un mensonge. */
-  it.each(['admin', 'entity_history', 'ARTICLE', ''])(
+  it.each(['admin', 'entity_history', 'RECIPE', ''])(
     'refuse l’entité « %s », qui n’a pas d’historique',
     async (entite) => {
       const reply = fausseReponse();
@@ -179,7 +179,7 @@ describe('lecture nominale', () => {
 
 describe('pagination', () => {
   it('demande 25 entrées par défaut, plus la sentinelle', async () => {
-    await getEntityHistory(fausseRequete('article', FICHE), fausseReponse());
+    await getEntityHistory(fausseRequete('recipe', FICHE), fausseReponse());
 
     expect(optionsDuFindAll().limit).toBe(26);
   });
@@ -190,7 +190,7 @@ describe('pagination', () => {
     EntityHistory.findAll.mockResolvedValue([entree(9), entree(8), entree(7)]);
     const reply = fausseReponse();
 
-    await getEntityHistory(fausseRequete('article', FICHE, { limit: 2 }), reply);
+    await getEntityHistory(fausseRequete('recipe', FICHE, { limit: 2 }), reply);
 
     expect(optionsDuFindAll().limit).toBe(3);
     const corps = corpsEnvoye(reply);
@@ -202,7 +202,7 @@ describe('pagination', () => {
     EntityHistory.findAll.mockResolvedValue([entree(9), entree(8)]);
     const reply = fausseReponse();
 
-    await getEntityHistory(fausseRequete('article', FICHE, { limit: 2 }), reply);
+    await getEntityHistory(fausseRequete('recipe', FICHE, { limit: 2 }), reply);
 
     expect(corpsEnvoye(reply).has_more).toBe(false);
   });
@@ -212,13 +212,13 @@ describe('pagination', () => {
     const AUTRE = '22222222-2222-2222-2222-222222222222';
     EntityHistory.findAll.mockResolvedValue([entree(9), entree(8, { author_id: AUTRE })]);
 
-    await getEntityHistory(fausseRequete('article', FICHE, { limit: 1 }), fausseReponse());
+    await getEntityHistory(fausseRequete('recipe', FICHE, { limit: 1 }), fausseReponse());
 
     expect(Admin.findAll.mock.calls[0][0].where).toEqual({ id: [CAMILLE] });
   });
 
   it('plafonne la taille de page demandée à 200', async () => {
-    await getEntityHistory(fausseRequete('article', FICHE, { limit: 5000 }), fausseReponse());
+    await getEntityHistory(fausseRequete('recipe', FICHE, { limit: 5000 }), fausseReponse());
 
     expect(optionsDuFindAll().limit).toBe(201);
   });
@@ -226,7 +226,7 @@ describe('pagination', () => {
   /* Par CURSEUR et non par décalage : la table ne fait que grossir par la tête, et un OFFSET
      ferait réapparaître ou sauter des lignes dès qu'une action survient pendant la lecture. */
   it('reprend après le curseur, dans le sens du tri, sans décalage', async () => {
-    await getEntityHistory(fausseRequete('article', FICHE, { cursor: 42 }), fausseReponse());
+    await getEntityHistory(fausseRequete('recipe', FICHE, { cursor: 42 }), fausseReponse());
 
     expect(optionsDuFindAll().where[Op.and][1]).toEqual({ id: { [Op.lt]: 42 } });
     expect(optionsDuFindAll()).not.toHaveProperty('offset');
@@ -235,7 +235,7 @@ describe('pagination', () => {
   // À l'endroit, on remonte le fil : le curseur change de sens avec le tri.
   it('inverse le sens du curseur quand on lit du plus ancien au plus récent', async () => {
     await getEntityHistory(
-      fausseRequete('article', FICHE, { cursor: 42, order: 'oldest' }),
+      fausseRequete('recipe', FICHE, { cursor: 42, order: 'oldest' }),
       fausseReponse()
     );
 
@@ -244,7 +244,7 @@ describe('pagination', () => {
   });
 
   it('lit du plus ancien au plus récent sans curseur', async () => {
-    await getEntityHistory(fausseRequete('article', FICHE, { order: 'oldest' }), fausseReponse());
+    await getEntityHistory(fausseRequete('recipe', FICHE, { order: 'oldest' }), fausseReponse());
 
     expect(optionsDuFindAll().order).toEqual([['id', 'ASC']]);
     expect(optionsDuFindAll().where[Op.and]).toHaveLength(2);
@@ -253,7 +253,7 @@ describe('pagination', () => {
   // Un curseur à zéro reste un curseur : il n'est pas confondu avec son absence.
   it('applique un curseur qui vaut zéro', async () => {
     await getEntityHistory(
-      fausseRequete('article', FICHE, { cursor: 0, order: 'oldest' }),
+      fausseRequete('recipe', FICHE, { cursor: 0, order: 'oldest' }),
       fausseReponse()
     );
 
@@ -263,13 +263,13 @@ describe('pagination', () => {
 
 describe('filtres et recherche', () => {
   it('ne garde qu’un type d’action', async () => {
-    await getEntityHistory(fausseRequete('article', FICHE, { action: 'deleted' }), fausseReponse());
+    await getEntityHistory(fausseRequete('recipe', FICHE, { action: 'deleted' }), fausseReponse());
 
     expect(optionsDuFindAll().where[Op.and]).toContainEqual({ action: 'deleted' });
   });
 
   it('ne garde qu’un type d’auteur', async () => {
-    await getEntityHistory(fausseRequete('article', FICHE, { author: 'systeme' }), fausseReponse());
+    await getEntityHistory(fausseRequete('recipe', FICHE, { author: 'systeme' }), fausseReponse());
 
     expect(optionsDuFindAll().where[Op.and]).toContainEqual({ author_type: 'systeme' });
   });
@@ -278,7 +278,7 @@ describe('filtres et recherche', () => {
      refuse déjà en amont, et un filtre inconnu ne doit jamais faire croire à un historique vide. */
   it('ignore un filtre dont la valeur n’existe pas', async () => {
     await getEntityHistory(
-      fausseRequete('article', FICHE, { action: 'inventee', author: 'martien' }),
+      fausseRequete('recipe', FICHE, { action: 'inventee', author: 'martien' }),
       fausseReponse()
     );
 
@@ -292,7 +292,7 @@ describe('filtres et recherche', () => {
   it('cherche à la fois dans l’auteur et dans le contenu', async () => {
     Admin.findAll.mockResolvedValue([{ id: CAMILLE }]);
 
-    await getEntityHistory(fausseRequete('article', FICHE, { search: 'Cam' }), fausseReponse());
+    await getEntityHistory(fausseRequete('recipe', FICHE, { search: 'Cam' }), fausseReponse());
 
     expect(Admin.findAll.mock.calls[0][0].where).toEqual({ name: { [Op.iLike]: '%Cam%' } });
     const clause = optionsDuFindAll().where[Op.and][2];
@@ -304,7 +304,7 @@ describe('filtres et recherche', () => {
   });
 
   it('ne cherche que dans le contenu quand aucun compte ne porte ce nom', async () => {
-    await getEntityHistory(fausseRequete('article', FICHE, { search: 'AB-12' }), fausseReponse());
+    await getEntityHistory(fausseRequete('recipe', FICHE, { search: 'AB-12' }), fausseReponse());
 
     expect(optionsDuFindAll().where[Op.and][2][Op.or]).toEqual([
       Sequelize.where(Sequelize.cast(Sequelize.col('changes'), 'text'), { [Op.iLike]: '%AB-12%' }),
@@ -317,7 +317,7 @@ describe('filtres et recherche', () => {
   it('garde un terme hostile comme une valeur, sans littéral SQL', async () => {
     const hostile = "'; DROP TABLE entity_history; --";
 
-    await getEntityHistory(fausseRequete('article', FICHE, { search: hostile }), fausseReponse());
+    await getEntityHistory(fausseRequete('recipe', FICHE, { search: hostile }), fausseReponse());
 
     const [condition] = optionsDuFindAll().where[Op.and][2][Op.or];
     expect(condition.logic).toEqual({ [Op.iLike]: "%'; DROP TABLE entity\\_history; --%" });
@@ -326,7 +326,7 @@ describe('filtres et recherche', () => {
   });
 
   it('retire les espaces de bord du terme', async () => {
-    await getEntityHistory(fausseRequete('article', FICHE, { search: '  Cam  ' }), fausseReponse());
+    await getEntityHistory(fausseRequete('recipe', FICHE, { search: '  Cam  ' }), fausseReponse());
 
     expect(Admin.findAll.mock.calls[0][0].where.name[Op.iLike]).toBe('%Cam%');
   });
@@ -335,7 +335,7 @@ describe('filtres et recherche', () => {
     for (const recherche of ['', '   ']) {
       EntityHistory.findAll.mockClear();
       await getEntityHistory(
-        fausseRequete('article', FICHE, { search: recherche }),
+        fausseRequete('recipe', FICHE, { search: recherche }),
         fausseReponse()
       );
 
@@ -347,7 +347,7 @@ describe('filtres et recherche', () => {
   // Au-delà, ce n'est plus une recherche : c'est une charge inutile sur un ILIKE non indexé.
   it('tronque un terme démesuré à 120 caractères', async () => {
     await getEntityHistory(
-      fausseRequete('article', FICHE, { search: 'a'.repeat(500) }),
+      fausseRequete('recipe', FICHE, { search: 'a'.repeat(500) }),
       fausseReponse()
     );
 
@@ -357,14 +357,14 @@ describe('filtres et recherche', () => {
 
   it('cumule action, auteur et recherche', async () => {
     await getEntityHistory(
-      fausseRequete('article', FICHE, { action: 'updated', author: 'admin', search: 'prix' }),
+      fausseRequete('recipe', FICHE, { action: 'updated', author: 'admin', search: 'prix' }),
       fausseReponse()
     );
 
     const clauses = optionsDuFindAll().where[Op.and];
     expect(clauses).toHaveLength(5);
     expect(clauses.slice(0, 4)).toEqual([
-      { entity_type: 'article' },
+      { entity_type: 'recipe' },
       { entity_id: FICHE },
       { action: 'updated' },
       { author_type: 'admin' },
@@ -375,13 +375,13 @@ describe('filtres et recherche', () => {
      ce qui n'aurait aucun sens si le compte ne portait que sur la page affichée. */
   it('compte le total sur les filtres, jamais sur la page', async () => {
     await getEntityHistory(
-      fausseRequete('article', FICHE, { action: 'deleted', cursor: 42 }),
+      fausseRequete('recipe', FICHE, { action: 'deleted', cursor: 42 }),
       fausseReponse()
     );
 
     // Aucune clause de curseur dans le comptage : l'entité, l'identifiant, l'action.
     expect(EntityHistory.count.mock.calls[0][0].where).toEqual({
-      [Op.and]: [{ entity_type: 'article' }, { entity_id: FICHE }, { action: 'deleted' }],
+      [Op.and]: [{ entity_type: 'recipe' }, { entity_id: FICHE }, { action: 'deleted' }],
     });
     // La lecture, elle, porte ces mêmes filtres ET le curseur.
     expect(optionsDuFindAll().where[Op.and]).toEqual([
@@ -396,12 +396,12 @@ describe('panne', () => {
     EntityHistory.count.mockRejectedValue(new Error('connexion perdue'));
     const reply = fausseReponse();
 
-    await getEntityHistory(fausseRequete('article', FICHE), reply);
+    await getEntityHistory(fausseRequete('recipe', FICHE), reply);
 
     expect(reply.status).toHaveBeenCalledWith(500);
     expect(corpsEnvoye(reply)).toEqual({ error: 'Erreur interne du serveur.' });
     expect(logger.error).toHaveBeenCalledWith("Lecture de l'historique impossible.", {
-      entite: 'article',
+      entite: 'recipe',
       erreur: 'connexion perdue',
     });
   });
@@ -410,7 +410,7 @@ describe('panne', () => {
     EntityHistory.count.mockRejectedValue('panne sans objet');
     const reply = fausseReponse();
 
-    await getEntityHistory(fausseRequete('article', FICHE), reply);
+    await getEntityHistory(fausseRequete('recipe', FICHE), reply);
 
     expect(reply.status).toHaveBeenCalledWith(500);
     expect(logger.error.mock.calls[0][1].erreur).toBe('panne sans objet');
@@ -421,7 +421,7 @@ describe('panne', () => {
     Admin.findAll.mockRejectedValue(new Error('table des comptes illisible'));
     const reply = fausseReponse();
 
-    await getEntityHistory(fausseRequete('article', FICHE), reply);
+    await getEntityHistory(fausseRequete('recipe', FICHE), reply);
 
     expect(reply.status).toHaveBeenCalledWith(500);
     expect(corpsEnvoye(reply)).toEqual({ error: 'Erreur interne du serveur.' });
@@ -432,7 +432,7 @@ describe('panne', () => {
     EntityHistory.findAll.mockResolvedValue([entree(9, { occurred_at: 'pas une date' })]);
     const reply = fausseReponse();
 
-    await getEntityHistory(fausseRequete('article', FICHE), reply);
+    await getEntityHistory(fausseRequete('recipe', FICHE), reply);
 
     expect(reply.status).toHaveBeenCalledWith(500);
   });

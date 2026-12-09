@@ -30,16 +30,13 @@ import {
  *   • l'auteur doit être le bon, sans quoi la trace ne sert à rien.
  *
  * ⚠ BRANCHES NON COUVERTES, ET POURQUOI. Le service sait écarter deux sortes de colonnes : les
- * SECRETS (le champ est nommé, ses valeurs retenues) et les MUETS (le champ est ignoré). Les deux
- * listes, CHAMPS_SECRETS et CHAMPS_MUETS, sont privées au module et VIDES pour la seule entité
- * suivie pour l'instant (« article »). Tant qu'aucun champ n'y figure, quatre branches ne peuvent pas
- * être prises par l'API publique du service :
- *   • dans diffDeLInstance : le « continue » d'un champ muet, et le bloc d'un champ secret
- *     ({ avant: null, apres: null }, puis son « continue ») ;
- *   • dans instantaneDeLInstance : le « continue » d'un champ muet et le « null » d'un secret.
- * Elles ne sont pas « couvertes » par un montage : le premier champ inscrit dans l'une des deux
- * listes doit arriver avec ses cas ici (secret nommé sans valeur, modification d'un seul champ
- * muet qui n'écrit rien).
+ * SECRETS (le champ est nommé, ses valeurs retenues) et les MUETS (le champ est ignoré). Les
+ * muets de la recette (ses deux dates) ont leurs cas ici. La liste des SECRETS, privée au module,
+ * est VIDE pour la seule entité suivie (« recipe ») : tant qu'aucun champ n'y figure, deux
+ * branches ne peuvent pas être prises par l'API publique du service, le bloc d'un champ secret
+ * dans diffDeLInstance ({ avant: null, apres: null }, puis son « continue ») et le « null » d'un
+ * secret dans instantaneDeLInstance. Elles ne sont pas « couvertes » par un montage : le premier
+ * secret inscrit doit arriver avec ses cas ici (secret nommé sans valeur).
  * Le « null » final de diffDeLInstance, lui, est atteint : un prix renvoyé inchangé vide le diff.
  */
 
@@ -72,7 +69,7 @@ describe('ce que le diff retient', () => {
   it('ne garde que les champs touchés, avec leur valeur avant et après', () => {
     const ligne = instance({ name: 'Stylo bille', price: 13 }, ['price'], { price: 12.4 });
 
-    expect(diffDeLInstance('article', ligne)).toEqual({ price: { avant: 12.4, apres: 13 } });
+    expect(diffDeLInstance('recipe', ligne)).toEqual({ price: { avant: 12.4, apres: 13 } });
   });
 
   it('garde tous les champs touchés d’une même écriture', () => {
@@ -82,7 +79,7 @@ describe('ce que le diff retient', () => {
       { name: 'Stylo bille', price: '12.50', is_active: true }
     );
 
-    expect(diffDeLInstance('article', ligne)).toEqual({
+    expect(diffDeLInstance('recipe', ligne)).toEqual({
       name: { avant: 'Stylo bille', apres: 'Stylo plume' },
       price: { avant: '12.50', apres: null },
       is_active: { avant: true, apres: false },
@@ -90,8 +87,26 @@ describe('ce que le diff retient', () => {
   });
 
   it('rend null quand rien n’a bougé', () => {
-    expect(diffDeLInstance('article', instance({ name: 'X' }, false))).toBeNull();
-    expect(diffDeLInstance('article', instance({ name: 'X' }, []))).toBeNull();
+    expect(diffDeLInstance('recipe', instance({ name: 'X' }, false))).toBeNull();
+    expect(diffDeLInstance('recipe', instance({ name: 'X' }, []))).toBeNull();
+  });
+
+  // La ligne d'historique porte déjà sa date : une recette dont seule la date a bougé n'a rien à dire.
+  it('écarte les dates d’une recette, et rend null quand il ne reste qu’elles', () => {
+    const datee = new Date('2025-02-12T08:00:00.000Z');
+    const seuleLaDate = instance({ updated_at: datee }, ['updated_at'], { updated_at: datee });
+    const avecLeTitre = instance(
+      { title: 'Ratatouille', updated_at: datee },
+      ['title', 'updated_at'],
+      {
+        title: 'Ratatouille niçoise',
+      }
+    );
+
+    expect(diffDeLInstance('recipe', seuleLaDate)).toBeNull();
+    expect(diffDeLInstance('recipe', avecLeTitre)).toEqual({
+      title: { avant: 'Ratatouille niçoise', apres: 'Ratatouille' },
+    });
   });
 
   // Sans normalisation, deux lectures de la même trace ne rendraient pas le même texte.
@@ -102,7 +117,7 @@ describe('ce que le diff retient', () => {
       { published_at: new Date('2025-02-11T08:00:00.000Z') }
     );
 
-    expect(diffDeLInstance('article', ligne)).toEqual({
+    expect(diffDeLInstance('recipe', ligne)).toEqual({
       published_at: { avant: '2025-02-11T08:00:00.000Z', apres: '2025-02-12T08:00:00.000Z' },
       comment: { avant: null, apres: null },
     });
@@ -116,7 +131,7 @@ describe('ce que le diff retient', () => {
       'comment',
     ]);
 
-    expect(diffDeLInstance('article', ligne)).toEqual({
+    expect(diffDeLInstance('recipe', ligne)).toEqual({
       price: { avant: null, apres: 0 },
       is_active: { avant: null, apres: false },
       comment: { avant: null, apres: '' },
@@ -140,13 +155,13 @@ describe('un nombre renvoyé inchangé n’est pas un changement', () => {
   ])('ne voit aucun changement entre « %s » en base et le nombre %d renvoyé', (avant, apres) => {
     const ligne = instance({ price: apres }, ['price'], { price: avant });
 
-    expect(diffDeLInstance('article', ligne)).toBeNull();
+    expect(diffDeLInstance('recipe', ligne)).toBeNull();
   });
 
   it('ne voit aucun changement non plus dans l’autre sens, du nombre vers sa chaîne', () => {
     const ligne = instance({ price: '12.50' }, ['price'], { price: 12.5 });
 
-    expect(diffDeLInstance('article', ligne)).toBeNull();
+    expect(diffDeLInstance('recipe', ligne)).toBeNull();
   });
 
   it('garde les autres champs quand le prix inchangé les accompagne', () => {
@@ -155,7 +170,7 @@ describe('un nombre renvoyé inchangé n’est pas un changement', () => {
       price: '12.50',
     });
 
-    expect(diffDeLInstance('article', ligne)).toEqual({
+    expect(diffDeLInstance('recipe', ligne)).toEqual({
       name: { avant: 'Stylo bille', apres: 'Stylo plume' },
     });
   });
@@ -176,7 +191,7 @@ describe('un nombre renvoyé inchangé n’est pas un changement', () => {
   ])('garde comme un changement %s', (_cas, avant, apres) => {
     const ligne = instance({ price: apres }, ['price'], { price: avant });
 
-    expect(diffDeLInstance('article', ligne)).toEqual({ price: { avant, apres } });
+    expect(diffDeLInstance('recipe', ligne)).toEqual({ price: { avant, apres } });
   });
 });
 
@@ -187,7 +202,7 @@ describe('instantané d’une création ou d’une suppression', () => {
       false
     );
 
-    expect(instantaneDeLInstance('article', ligne)).toEqual({
+    expect(instantaneDeLInstance('recipe', ligne)).toEqual({
       id: { avant: null, apres: 'abc' },
       reference: { avant: null, apres: 'AB-12' },
       name: { avant: null, apres: 'Stylo bille' },
@@ -198,31 +213,40 @@ describe('instantané d’une création ou d’une suppression', () => {
 
   it('rend les dates en ISO et les valeurs absentes en null', () => {
     const ligne = instance(
-      { created_at: new Date('2025-02-12T08:00:00.000Z'), comment: undefined, price: null },
+      { published_at: new Date('2025-02-12T08:00:00.000Z'), comment: undefined, price: null },
       false
     );
 
-    expect(instantaneDeLInstance('article', ligne)).toEqual({
-      created_at: { avant: null, apres: '2025-02-12T08:00:00.000Z' },
+    expect(instantaneDeLInstance('recipe', ligne)).toEqual({
+      published_at: { avant: null, apres: '2025-02-12T08:00:00.000Z' },
       comment: { avant: null, apres: null },
       price: { avant: null, apres: null },
     });
   });
 
+  it('écarte les dates de création et de modification d’une recette', () => {
+    const datee = new Date('2025-02-12T08:00:00.000Z');
+    const ligne = instance({ title: 'Ratatouille', created_at: datee, updated_at: datee }, false);
+
+    expect(instantaneDeLInstance('recipe', ligne)).toEqual({
+      title: { avant: null, apres: 'Ratatouille' },
+    });
+  });
+
   it('rend un instantané vide pour une fiche sans champ', () => {
-    expect(instantaneDeLInstance('article', instance({}, false))).toEqual({});
+    expect(instantaneDeLInstance('recipe', instance({}, false))).toEqual({});
   });
 });
 
 describe('écriture de la trace', () => {
   it('écrit l’entrée avec son auteur, sans opération hors d’un geste marqué par le front', async () => {
     await executerAvecAuteur({ type: 'admin', id: 'a1' }, () =>
-      enregistrer('article', 'abc', 'updated', { name: { avant: 'A', apres: 'B' } })
+      enregistrer('recipe', 'abc', 'updated', { name: { avant: 'A', apres: 'B' } })
     );
 
     expect(EntityHistory.create).toHaveBeenCalledTimes(1);
     expect(EntityHistory.create).toHaveBeenCalledWith({
-      entity_type: 'article',
+      entity_type: 'recipe',
       entity_id: 'abc',
       action: 'updated',
       changes: { name: { avant: 'A', apres: 'B' } },
@@ -234,10 +258,10 @@ describe('écriture de la trace', () => {
 
   // Les clés primaires d'un projet sont hétérogènes ; la colonne, elle, est textuelle.
   it('convertit un identifiant numérique en texte, et attribue au système hors contexte', async () => {
-    await enregistrer('article', 4871, 'deleted', null);
+    await enregistrer('recipe', 4871, 'deleted', null);
 
     expect(EntityHistory.create).toHaveBeenCalledWith({
-      entity_type: 'article',
+      entity_type: 'recipe',
       entity_id: '4871',
       action: 'deleted',
       changes: null,
@@ -252,7 +276,7 @@ describe('écriture de la trace', () => {
   it('avale la panne d’écriture, la journalise, et ne la propage jamais', async () => {
     EntityHistory.create.mockRejectedValue(new Error('table absente'));
 
-    await expect(enregistrer('article', 1, 'updated', null)).resolves.toBeUndefined();
+    await expect(enregistrer('recipe', 1, 'updated', null)).resolves.toBeUndefined();
 
     expect(logger.error).toHaveBeenCalledTimes(1);
     const [libelle, contexte] = logger.error.mock.calls[0];
@@ -260,7 +284,7 @@ describe('écriture de la trace', () => {
     /* Jamais l'objet d'erreur entier : il porterait la requête SQL et ses paramètres, donc les
        valeurs suivies. Seul son message est écrit. */
     expect(contexte).toEqual({
-      entite: 'article',
+      entite: 'recipe',
       entiteId: '1',
       action: 'updated',
       erreur: 'table absente',
@@ -270,7 +294,7 @@ describe('écriture de la trace', () => {
   it('journalise aussi ce qui n’est pas une Error', async () => {
     EntityHistory.create.mockRejectedValue('panne sans objet');
 
-    await enregistrer('article', 1, 'updated', null);
+    await enregistrer('recipe', 1, 'updated', null);
 
     expect(logger.error.mock.calls[0][1].erreur).toBe('panne sans objet');
   });
@@ -309,9 +333,9 @@ describe('un geste, une ligne par fiche', () => {
     const contexte = requete(() => {
       for (let i = 1; i <= 26; i++) {
         attendus[`champ_${i}`] = changement(i, i + 1);
-        void enregistrer('article', 42, 'updated', { [`champ_${i}`]: changement(i, i + 1) });
+        void enregistrer('recipe', 42, 'updated', { [`champ_${i}`]: changement(i, i + 1) });
       }
-      void enregistrer('article', 42, 'updated', { is_active: changement(true, false) });
+      void enregistrer('recipe', 42, 'updated', { is_active: changement(true, false) });
     });
     attendus.is_active = changement(true, false);
 
@@ -321,7 +345,7 @@ describe('un geste, une ligne par fiche', () => {
 
     expect(lignes()).toEqual([
       {
-        entity_type: 'article',
+        entity_type: 'recipe',
         entity_id: '42',
         action: 'updated',
         changes: attendus,
@@ -334,12 +358,12 @@ describe('un geste, une ligne par fiche', () => {
 
   it('écrit une ligne de plus plutôt que de perdre une valeur, quand un champ bouge deux fois', async () => {
     const contexte = requete(() => {
-      void enregistrer('article', 42, 'updated', {
+      void enregistrer('recipe', 42, 'updated', {
         price: changement(10, 12),
         name: changement('A', 'B'),
       });
-      void enregistrer('article', 42, 'updated', { price: changement(12, 15) });
-      void enregistrer('article', 42, 'updated', { comment: changement(null, 'ok') });
+      void enregistrer('recipe', 42, 'updated', { price: changement(12, 15) });
+      void enregistrer('recipe', 42, 'updated', { comment: changement(null, 'ok') });
     });
     await terminerGeste(contexte);
 
@@ -352,10 +376,10 @@ describe('un geste, une ligne par fiche', () => {
   // Un champ nommé comme une propriété d'objet ne doit ni fausser ni perdre quoi que ce soit.
   it('traite comme des champs ordinaires des clés nommées « constructor » ou « __proto__ »', async () => {
     const contexte = requete(() => {
-      void enregistrer('article', 42, 'updated', { price: changement(10, 12) });
-      void enregistrer('article', 42, 'updated', { constructor: changement(1, 2) });
+      void enregistrer('recipe', 42, 'updated', { price: changement(10, 12) });
+      void enregistrer('recipe', 42, 'updated', { constructor: changement(1, 2) });
       void enregistrer(
-        'article',
+        'recipe',
         42,
         'updated',
         JSON.parse('{"__proto__": {"avant": 3, "apres": 4}}')
@@ -372,8 +396,8 @@ describe('un geste, une ligne par fiche', () => {
 
   it('écrit la création aussitôt, puis la modification à la fin, dans cet ordre', async () => {
     const contexte = requete(() => {
-      void enregistrer('article', 42, 'created', { id: changement(null, 42) });
-      void enregistrer('article', 42, 'updated', { price: changement(null, 10) });
+      void enregistrer('recipe', 42, 'created', { id: changement(null, 42) });
+      void enregistrer('recipe', 42, 'updated', { price: changement(null, 10) });
     });
     await contexte.geste?.file;
     expect(lignes().map((ligne) => ligne.action)).toEqual(['created']);
@@ -384,10 +408,10 @@ describe('un geste, une ligne par fiche', () => {
 
   it('écrit ce que la fiche avait en attente AVANT sa suppression, sans toucher aux autres fiches', async () => {
     const contexte = requete(() => {
-      void enregistrer('article', 42, 'updated', { price: changement(10, 12) });
-      void enregistrer('article', 43, 'updated', { name: changement('A', 'B') });
-      void enregistrer('article', 42, 'deleted', { id: changement(null, 42) });
-      void enregistrer('article', 42, 'updated', { comment: changement(3, 4) });
+      void enregistrer('recipe', 42, 'updated', { price: changement(10, 12) });
+      void enregistrer('recipe', 43, 'updated', { name: changement('A', 'B') });
+      void enregistrer('recipe', 42, 'deleted', { id: changement(null, 42) });
+      void enregistrer('recipe', 42, 'updated', { comment: changement(3, 4) });
     });
     await terminerGeste(contexte);
 
@@ -404,8 +428,8 @@ describe('un geste, une ligne par fiche', () => {
   // Une modification sans contenu n'a rien à réunir : elle s'écrit à sa place, comme un événement.
   it('écrit à part une modification sans diff, après ce que la fiche avait en attente', async () => {
     const contexte = requete(() => {
-      void enregistrer('article', 42, 'updated', { price: changement(10, 12) });
-      void enregistrer('article', 42, 'updated', null);
+      void enregistrer('recipe', 42, 'updated', { price: changement(10, 12) });
+      void enregistrer('recipe', 42, 'updated', null);
     });
     await terminerGeste(contexte);
 
@@ -415,9 +439,9 @@ describe('un geste, une ligne par fiche', () => {
   it('ne mélange pas deux auteurs : avant et après l’authentification', async () => {
     const contexte = nouveauContexteRequete(OPERATION);
     poursuivreDansContexte(contexte, () => {
-      void enregistrer('article', 'a', 'updated', { price: changement(1, 2) });
+      void enregistrer('recipe', 'a', 'updated', { price: changement(1, 2) });
       definirAuteurCourant(ADMIN);
-      void enregistrer('article', 'a', 'updated', { comment: changement(null, 'Relu') });
+      void enregistrer('recipe', 'a', 'updated', { comment: changement(null, 'Relu') });
     });
     await terminerGeste(contexte);
 
@@ -433,9 +457,9 @@ describe('un geste, une ligne par fiche', () => {
     const contexte = nouveauContexteRequete(OPERATION);
     poursuivreDansContexte(contexte, () => {
       definirAuteurCourant({ type: 'admin', id: 'a1' });
-      void enregistrer('article', 'a', 'updated', { price: changement(1, 2) });
+      void enregistrer('recipe', 'a', 'updated', { price: changement(1, 2) });
       definirAuteurCourant({ type: 'admin', id: 'a2' });
-      void enregistrer('article', 'a', 'updated', { comment: changement(null, 'Relu') });
+      void enregistrer('recipe', 'a', 'updated', { comment: changement(null, 'Relu') });
     });
     await terminerGeste(contexte);
 
@@ -447,9 +471,9 @@ describe('un geste, une ligne par fiche', () => {
 
   it('garde une ligne par fiche quand deux fiches bougent dans la même requête', async () => {
     const contexte = requete(() => {
-      void enregistrer('article', 42, 'updated', { price: changement(10, 12) });
-      void enregistrer('article', 43, 'updated', { price: changement(1, 2) });
-      void enregistrer('article', 42, 'updated', { name: changement('A', 'B') });
+      void enregistrer('recipe', 42, 'updated', { price: changement(10, 12) });
+      void enregistrer('recipe', 43, 'updated', { price: changement(1, 2) });
+      void enregistrer('recipe', 42, 'updated', { name: changement('A', 'B') });
     });
     await terminerGeste(contexte);
 
@@ -461,12 +485,12 @@ describe('un geste, une ligne par fiche', () => {
 
   it('écrit aussitôt, derrière le geste, ce qui arrive une fois la requête terminée', async () => {
     const contexte = requete(() => {
-      void enregistrer('article', 42, 'updated', { price: changement(10, 12) });
+      void enregistrer('recipe', 42, 'updated', { price: changement(10, 12) });
     });
     await terminerGeste(contexte);
     // Une transaction validée après la réponse, par exemple : la trace part sans attendre.
     poursuivreDansContexte(contexte, () => {
-      void enregistrer('article', 42, 'updated', { name: changement('A', 'B') });
+      void enregistrer('recipe', 42, 'updated', { name: changement('A', 'B') });
     });
     await contexte.geste?.file;
 
@@ -479,7 +503,7 @@ describe('un geste, une ligne par fiche', () => {
   it('garde la ligne retenue telle qu’elle était, même si l’appelant modifie son objet ensuite', async () => {
     const changes: Record<string, unknown> = { price: changement(10, 12) };
     const contexte = requete(() => {
-      void enregistrer('article', 42, 'updated', changes as never);
+      void enregistrer('recipe', 42, 'updated', changes as never);
     });
     changes.name = changement('A', 'B');
     await terminerGeste(contexte);
@@ -490,8 +514,8 @@ describe('un geste, une ligne par fiche', () => {
   it('continue le geste après une ligne refusée par la base, en le journalisant', async () => {
     EntityHistory.create.mockRejectedValueOnce(new Error('Base indisponible.'));
     const contexte = requete(() => {
-      void enregistrer('article', 42, 'updated', { price: changement(10, 12) });
-      void enregistrer('article', 43, 'updated', { name: changement('A', 'B') });
+      void enregistrer('recipe', 42, 'updated', { price: changement(10, 12) });
+      void enregistrer('recipe', 43, 'updated', { name: changement('A', 'B') });
     });
     await terminerGeste(contexte);
 
@@ -502,8 +526,8 @@ describe('un geste, une ligne par fiche', () => {
 
   it('écrit chaque trace aussitôt hors requête, comme un travail de fond', async () => {
     await executerAvecAuteur({ type: 'systeme', id: null }, async () => {
-      await enregistrer('article', 42, 'updated', { price: changement(10, 12) });
-      await enregistrer('article', 42, 'updated', { name: changement('A', 'B') });
+      await enregistrer('recipe', 42, 'updated', { price: changement(10, 12) });
+      await enregistrer('recipe', 42, 'updated', { name: changement('A', 'B') });
     });
 
     expect(lignes()).toHaveLength(2);
@@ -511,7 +535,7 @@ describe('un geste, une ligne par fiche', () => {
 
   it('ne fait rien la seconde fois qu’on termine la même requête, ni sans geste', async () => {
     const contexte = requete(() => {
-      void enregistrer('article', 42, 'updated', { price: changement(10, 12) });
+      void enregistrer('recipe', 42, 'updated', { price: changement(10, 12) });
     });
     await terminerGeste(contexte);
     await terminerGeste(contexte);

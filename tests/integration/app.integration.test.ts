@@ -1,7 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { MOTIF_UUID, REQUETE_INVALIDE } from '../../src/routes/schemas';
 import { NOM_APPLICATION } from '../../src/services/identite.service';
-import { article, ID_ARTICLE, reinitialiserModeles } from './doublures';
+import { ID_AUTRE_ADMIN, ID_RECETTE, recette, reinitialiserModeles } from './doublures';
 import {
   baseDeDonnees,
   CLE_APPLICATIVE,
@@ -61,9 +61,9 @@ describe('clé applicative : portée réelle du hook', () => {
     { methode: 'POST' as const, url: '/api/auth/forgot-password/check' },
     { methode: 'GET' as const, url: '/api/auth/me' },
     { methode: 'GET' as const, url: '/api/admins' },
-    { methode: 'GET' as const, url: '/api/articles' },
-    { methode: 'DELETE' as const, url: `/api/articles/${ID_ARTICLE}` },
-    { methode: 'GET' as const, url: `/api/history/article/${ID_ARTICLE}` },
+    { methode: 'GET' as const, url: '/api/recipes' },
+    { methode: 'PATCH' as const, url: `/api/recipes/${ID_RECETTE}` },
+    { methode: 'GET' as const, url: `/api/history/recipe/${ID_RECETTE}` },
   ];
 
   it.each(routes)('refuse $methode $url sans clé applicative', async ({ methode, url }) => {
@@ -80,7 +80,7 @@ describe('clé applicative : portée réelle du hook', () => {
 
     const reponse = await app.inject({
       method: 'GET',
-      url: '/api/articles',
+      url: '/api/recipes',
       headers: { 'x-app-key': 'cle-de-quelqu-un-d-autre' },
     });
 
@@ -94,13 +94,13 @@ describe('clé applicative : portée réelle du hook', () => {
 
     const reponse = await app.inject({
       method: 'GET',
-      url: '/api/articles',
+      url: '/api/recipes',
       headers: { authorization: `Bearer ${signerJeton()}` },
     });
 
     expect(reponse.statusCode).toBe(403);
     expect(reponse.json()).toEqual({ error: 'Clé applicative manquante ou invalide.' });
-    expect(modeles.Article.findAndCountAll).not.toHaveBeenCalled();
+    expect(modeles.Recipe.findAll).not.toHaveBeenCalled();
   });
 
   it("la clé seule ne suffit pas : l'authentification reste exigée derrière", async () => {
@@ -108,7 +108,7 @@ describe('clé applicative : portée réelle du hook', () => {
 
     const reponse = await app.inject({
       method: 'GET',
-      url: '/api/articles',
+      url: '/api/recipes',
       headers: { 'x-app-key': CLE_APPLICATIVE },
     });
 
@@ -150,42 +150,37 @@ describe('authentification', () => {
     },
     {
       methode: 'PATCH',
-      url: `/api/admins/${ID_ARTICLE}`,
+      url: `/api/admins/${ID_AUTRE_ADMIN}`,
       corps: { name: 'Nouveau' },
       malFormee: { url: '/api/admins/42', corps: { email: 'pas-une-adresse' } },
     },
     {
       methode: 'DELETE',
-      url: `/api/admins/${ID_ARTICLE}`,
+      url: `/api/admins/${ID_AUTRE_ADMIN}`,
       malFormee: { url: '/api/admins/42' },
     },
-    { methode: 'GET', url: '/api/articles', malFormee: { url: '/api/articles?limit=abc' } },
+    { methode: 'GET', url: '/api/recipes', malFormee: { url: '/api/recipes?limit=abc' } },
     {
       methode: 'GET',
-      url: `/api/articles/${ID_ARTICLE}`,
-      malFormee: { url: '/api/articles/42' },
+      url: `/api/recipes/${ID_RECETTE}`,
+      malFormee: { url: '/api/recipes/42' },
     },
     {
       methode: 'POST',
-      url: '/api/articles',
-      corps: { reference: 'AB-12', name: 'Stylo' },
-      malFormee: { corps: { name: 'Stylo' } },
+      url: '/api/recipes',
+      corps: { title: 'Ratatouille', dish_type: 'main', servings: 4 },
+      malFormee: { corps: { title: 'Ratatouille' } },
     },
     {
       methode: 'PATCH',
-      url: `/api/articles/${ID_ARTICLE}`,
-      corps: { name: 'Stylo' },
-      malFormee: { url: '/api/articles/42', corps: { price: -1 } },
-    },
-    {
-      methode: 'DELETE',
-      url: `/api/articles/${ID_ARTICLE}`,
-      malFormee: { url: '/api/articles/42' },
+      url: `/api/recipes/${ID_RECETTE}`,
+      corps: { title: 'Ratatouille' },
+      malFormee: { url: '/api/recipes/42', corps: { servings: 0 } },
     },
     {
       methode: 'GET',
-      url: `/api/history/article/${ID_ARTICLE}`,
-      malFormee: { url: `/api/history/inconnue/${ID_ARTICLE}?limit=abc` },
+      url: `/api/history/recipe/${ID_RECETTE}`,
+      malFormee: { url: `/api/history/inconnue/${ID_RECETTE}?limit=abc` },
     },
   ];
 
@@ -307,7 +302,7 @@ describe('authentification', () => {
 
     const reponse = await app.inject({
       method: 'GET',
-      url: '/api/articles',
+      url: '/api/recipes',
       headers: { 'x-app-key': CLE_APPLICATIVE, authorization: `Bearer ${forge}` },
     });
 
@@ -323,7 +318,7 @@ describe('authentification', () => {
 
     const reponse = await app.inject({
       method: 'GET',
-      url: '/api/articles',
+      url: '/api/recipes',
       headers: { 'x-app-key': CLE_APPLICATIVE, authorization: `Bearer ${nonSigne}` },
     });
 
@@ -336,7 +331,7 @@ describe('authentification', () => {
 
     const reponse = await app.inject({
       method: 'GET',
-      url: '/api/articles',
+      url: '/api/recipes',
       headers: { 'x-app-key': CLE_APPLICATIVE, authorization: 'Basic dXNlcjpwYXNz' },
     });
 
@@ -354,7 +349,7 @@ describe('authentification', () => {
 
     const reponse = await app.inject({
       method: 'GET',
-      url: '/api/articles',
+      url: '/api/recipes',
       headers: { 'x-app-key': CLE_APPLICATIVE, authorization: `Bearer ${expire}` },
     });
 
@@ -403,11 +398,10 @@ describe('documentation de l’API', () => {
         'POST /api/admins/',
         'PATCH /api/admins/{id}',
         'DELETE /api/admins/{id}',
-        'GET /api/articles/',
-        'POST /api/articles/',
-        'GET /api/articles/{id}',
-        'PATCH /api/articles/{id}',
-        'DELETE /api/articles/{id}',
+        'GET /api/recipes/',
+        'POST /api/recipes/',
+        'GET /api/recipes/{id}',
+        'PATCH /api/recipes/{id}',
         'GET /api/foods/',
         'POST /api/foods/',
         'GET /api/foods/{id}',
@@ -442,7 +436,7 @@ describe('documentation de l’API', () => {
       }
       // La santé et l'API répondent comme ailleurs.
       expect((await production.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200);
-      const api = await production.inject({ method: 'GET', url: '/api/articles' });
+      const api = await production.inject({ method: 'GET', url: '/api/recipes' });
       expect(api.statusCode).toBe(403);
       expect(api.json()).toEqual({ error: 'Clé applicative manquante ou invalide.' });
     } finally {
@@ -459,7 +453,7 @@ describe('origines autorisées (CORS)', () => {
 
     const reponse = await app.inject({
       method: 'OPTIONS',
-      url: '/api/articles',
+      url: '/api/recipes',
       headers: { origin: origine, 'access-control-request-method': 'PATCH' },
     });
 
@@ -477,7 +471,7 @@ describe('origines autorisées (CORS)', () => {
 
     const reponse = await app.inject({
       method: 'OPTIONS',
-      url: '/api/articles',
+      url: '/api/recipes',
       headers: {
         origin: 'https://site-inconnu.exemple.invalid',
         'access-control-request-method': 'GET',
@@ -497,7 +491,7 @@ describe('normalisation des erreurs par le gestionnaire global', () => {
     ['hors de /api', 'GET', '/nulle-part'],
     ['à la racine', 'GET', '/'],
     // Une route qui existe, appelée par une méthode qu'elle ne connaît pas.
-    ['pour une méthode inconnue sur une route connue', 'PUT', '/api/articles'],
+    ['pour une méthode inconnue sur une route connue', 'PUT', '/api/recipes'],
   ] as const)('une route inconnue %s rend 404 { error }', async (_cas, methode, url) => {
     const app = await obtenirApplication();
 
@@ -556,7 +550,7 @@ describe('normalisation des erreurs par le gestionnaire global', () => {
 
     const reponse = await app.inject({
       method: 'GET',
-      url: '/api/articles/identifiant-mal-forme',
+      url: '/api/recipes/identifiant-mal-forme',
       headers: entetes('admin'),
     });
 
@@ -564,7 +558,7 @@ describe('normalisation des erreurs par le gestionnaire global', () => {
     expect(reponse.json()).toEqual({ error: REQUETE_INVALIDE });
     expect(journal.warn).toHaveBeenCalledWith('Requête refusée par la validation de schéma.', {
       method: 'GET',
-      route: '/api/articles/:id',
+      route: '/api/recipes/:id',
       motif,
     });
     // Ni l'adresse réelle, ni l'identifiant saisi.
@@ -576,7 +570,7 @@ describe('normalisation des erreurs par le gestionnaire global', () => {
 
     const reponse = await app.inject({
       method: 'GET',
-      url: '/api/articles?limit=500',
+      url: '/api/recipes?limit=500',
       headers: entetes('admin'),
     });
 
@@ -659,11 +653,13 @@ describe('normalisation des erreurs par le gestionnaire global', () => {
      et répond la même phrase que les contrôleurs. */
   it('une réponse que le schéma ne sait pas écrire rend 500 sans rien dire de sa cause', async () => {
     const app = await obtenirApplication();
-    modeles.Article.findByPk.mockResolvedValue(article({ price: 'valeur secrète de la base' }));
+    modeles.Recipe.findByPk.mockResolvedValue(
+      recette({ prep_minutes: 'valeur secrète de la base' })
+    );
 
     const reponse = await app.inject({
       method: 'GET',
-      url: `/api/articles/${ID_ARTICLE}`,
+      url: `/api/recipes/${ID_RECETTE}`,
       headers: entetes('admin'),
     });
 
@@ -676,36 +672,38 @@ describe('normalisation des erreurs par le gestionnaire global', () => {
 
   it('journalise l’erreur non prévue, avec le gabarit de la route et sa cause', async () => {
     const app = await obtenirApplication();
-    modeles.Article.findByPk.mockResolvedValue(article({ price: 'valeur secrète de la base' }));
+    modeles.Recipe.findByPk.mockResolvedValue(
+      recette({ prep_minutes: 'valeur secrète de la base' })
+    );
 
     await app.inject({
       method: 'GET',
-      url: `/api/articles/${ID_ARTICLE}`,
+      url: `/api/recipes/${ID_RECETTE}`,
       headers: entetes('admin'),
     });
 
     expect(journal.error).toHaveBeenCalledTimes(1);
     expect(journal.error).toHaveBeenCalledWith('Erreur non prévue.', {
       method: 'GET',
-      route: '/api/articles/:id',
+      route: '/api/recipes/:id',
       error: expect.any(Error),
     });
     // La cause est dans le journal, là où elle sert, et nulle part ailleurs.
     const [, contexte] = journal.error.mock.calls[0];
     expect((contexte.error as Error).message).toContain('valeur secrète de la base');
     // Le gabarit, jamais l'adresse réelle.
-    expect(contexte.route).not.toContain(ID_ARTICLE);
+    expect(contexte.route).not.toContain(ID_RECETTE);
   });
 
   // La même réponse, qu'une panne soit rattrapée par un contrôleur ou par le gestionnaire global.
   it('répond la même chose qu’une panne rattrapée par un contrôleur', async () => {
     const app = await obtenirApplication();
     const lire = () =>
-      app.inject({ method: 'GET', url: `/api/articles/${ID_ARTICLE}`, headers: entetes('admin') });
+      app.inject({ method: 'GET', url: `/api/recipes/${ID_RECETTE}`, headers: entetes('admin') });
 
-    modeles.Article.findByPk.mockRejectedValue(new Error('connexion perdue'));
+    modeles.Recipe.findByPk.mockRejectedValue(new Error('connexion perdue'));
     const parLeControleur = await lire();
-    modeles.Article.findByPk.mockResolvedValue(article({ price: 'illisible' }));
+    modeles.Recipe.findByPk.mockResolvedValue(recette({ prep_minutes: 'illisible' }));
     const parLeGestionnaire = await lire();
 
     expect(parLeGestionnaire.statusCode).toBe(parLeControleur.statusCode);

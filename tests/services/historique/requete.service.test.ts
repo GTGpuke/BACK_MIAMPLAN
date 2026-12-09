@@ -60,14 +60,14 @@ beforeEach(async () => {
   app.post('/enregistrer', async () => {
     definirAuteurCourant(ADMIN);
     for (const champ of ['name', 'price', 'comment']) {
-      void enregistrer('article', 42, 'updated', { [champ]: { avant: 1, apres: 2 } });
+      void enregistrer('recipe', 42, 'updated', { [champ]: { avant: 1, apres: 2 } });
     }
     return { ok: true };
   });
   app.post('/panne', async () => {
     definirAuteurCourant(ADMIN);
-    void enregistrer('article', 42, 'updated', { name: { avant: 1, apres: 2 } });
-    void enregistrer('article', 42, 'updated', { price: { avant: 1, apres: 2 } });
+    void enregistrer('recipe', 42, 'updated', { name: { avant: 1, apres: 2 } });
+    void enregistrer('recipe', 42, 'updated', { price: { avant: 1, apres: 2 } });
     throw new Error('Panne après écriture.');
   });
   app.get('/contexte', async () => ({
@@ -91,7 +91,7 @@ describe('requete.service', () => {
     expect(reponse.statusCode).toBe(200);
     expect(EntityHistory.create).toHaveBeenCalledTimes(1);
     expect(EntityHistory.create).toHaveBeenCalledWith({
-      entity_type: 'article',
+      entity_type: 'recipe',
       entity_id: '42',
       action: 'updated',
       changes: {

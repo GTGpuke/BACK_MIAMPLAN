@@ -8,10 +8,10 @@ import Fastify, {
 } from 'fastify';
 import { verifyAppKey } from './middlewares/app-key.middleware';
 import { adminRoutes } from './routes/admin/admin.routes';
-import { articleRoutes } from './routes/article/article.routes';
 import { authRoutes } from './routes/auth/auth.routes';
 import { foodRoutes } from './routes/food/food.routes';
 import { historiqueRoutes } from './routes/historique/historique.routes';
+import { recipeRoutes } from './routes/recipe/recipe.routes';
 import { ERREUR_INTERNE, REQUETE_INVALIDE } from './routes/schemas';
 import sequelize from './services/db/database.service';
 import { env } from './services/env.service';
@@ -37,7 +37,7 @@ export async function buildApp(opts: FastifyServerOptions = {}): Promise<Fastify
 
   // Toutes les erreurs sortent au format { error: string }, erreurs de validation comprises.
   app.setErrorHandler((error: FastifyError, request, reply) => {
-    // Le GABARIT de la route (« /api/articles/:id »), jamais l'adresse réelle : c'est lui qu'on journalise.
+    // Le GABARIT de la route (« /api/recipes/:id »), jamais l'adresse réelle : c'est lui qu'on journalise.
     const route = request.routeOptions?.url ?? 'inconnue';
     if (error.validation) {
       /* JOURNALISÉ : un refus de validation ne laisserait sinon AUCUNE trace, nulle part, et un
@@ -142,8 +142,8 @@ export async function buildApp(opts: FastifyServerOptions = {}): Promise<Fastify
 
     apiApp.register(authRoutes, { prefix: '/api/auth' });
     apiApp.register(adminRoutes, { prefix: '/api/admins' });
-    apiApp.register(articleRoutes, { prefix: '/api/articles' });
     apiApp.register(foodRoutes, { prefix: '/api/foods' });
+    apiApp.register(recipeRoutes, { prefix: '/api/recipes' });
     apiApp.register(historiqueRoutes, { prefix: '/api/history' });
   });
 
